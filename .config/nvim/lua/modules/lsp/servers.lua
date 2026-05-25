@@ -4,13 +4,14 @@
 local M = {}
 
 -- Mason ensure_installed servers (optimized list - only install what you actively use)
+-- NOTE: Use lspconfig server names, not Mason package names
 M.servers = {
   "phpactor",              -- PHP/Laravel (essential)
-  "vue-language-server",   -- Vue 3 (Mason package name, maps to 'volar' in lspconfig)
-  "typescript-language-server", -- TypeScript/JavaScript (essential) 
+  "volar",                 -- Vue 3 (lspconfig name, Mason installs as 'vue-language-server')
+  "ts_ls",                 -- TypeScript/JavaScript (lspconfig name, Mason installs as 'typescript-language-server')
   -- "tailwindcss",        -- Tailwind (disabled - use manual control via tools/tailwind_control.lua)
-  "jsonls",                -- JSON (correct Mason name)
-  "html",                  -- HTML (correct Mason name)
+  "jsonls",                -- JSON
+  "html",                  -- HTML
   -- Optional servers (commented out to reduce resource usage)
   -- "eslint-lsp",         -- Enable only if you need ESLint
   -- "pyright",            -- Enable only if you work with Python
@@ -127,7 +128,7 @@ M.server_configs = {
   },
 
   -- TypeScript LSP - Heavily optimized
-  tsserver = {
+  ts_ls = {
     on_attach = function(client, bufnr)
       -- Disable expensive features
       client.server_capabilities.documentFormattingProvider = false -- Use Prettier

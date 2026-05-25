@@ -103,7 +103,7 @@ end
 
 -- Restart heavy LSP servers
 function M.restart_heavy_servers()
-  local heavy_servers = { "tsserver", "volar", "phpactor", "tailwindcss" }
+  local heavy_servers = { "ts_ls", "volar", "phpactor", "tailwindcss" }
   local restarted = {}
   local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
   
@@ -126,13 +126,13 @@ end
 
 -- Stop non-essential LSP servers
 function M.stop_non_essential()
-  local essential_servers = { "phpactor", "volar", "tsserver" }
+  local essential_servers = { "phpactor", "volar", "ts_ls" }
   local stopped = {}
   local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
   
   for _, client in pairs(get_clients()) do
     if not vim.tbl_contains(essential_servers, client.name) then
-      client.stop()
+      client:stop()
       table.insert(stopped, client.name)
     end
   end
@@ -149,7 +149,7 @@ function M.emergency_stop()
   local stopped = {}
   local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
   for _, client in pairs(get_clients()) do
-    client.stop()
+    client:stop()
     table.insert(stopped, client.name)
   end
   

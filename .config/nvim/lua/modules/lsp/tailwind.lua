@@ -27,7 +27,7 @@ function M.disable_tailwind()
   end
   
   for _, client in pairs(clients) do
-    client.stop()
+    client:stop()
   end
   
   tailwind_enabled = false

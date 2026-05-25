@@ -58,10 +58,10 @@ M.on_attach = function(client, bufnr)
   vim.keymap.set("n", "<leader>gi", vim.lsp.buf.implementation, 
     vim.tbl_extend("force", opts, { desc = "Go to Implementation" }))
   
-  vim.keymap.set("n", "[d", vim.diagnostic.goto_prev, 
+  vim.keymap.set("n", "[d", function() vim.diagnostic.jump({ count = -1 }) end,
     vim.tbl_extend("force", opts, { desc = "Previous Diagnostic" }))
-  
-  vim.keymap.set("n", "]d", vim.diagnostic.goto_next, 
+
+  vim.keymap.set("n", "]d", function() vim.diagnostic.jump({ count = 1 }) end,
     vim.tbl_extend("force", opts, { desc = "Next Diagnostic" }))
   
   vim.keymap.set("n", "<leader>ld", function() 
