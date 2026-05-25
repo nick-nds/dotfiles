@@ -19,9 +19,6 @@ return {
         local luasnip = require("luasnip")
         local completion_config = require("modules.completion.config")
 
-        -- Load friendly-snippets
-        require("luasnip.loaders.from_vscode").lazy_load()
-        
         -- Load custom snippets
         require("utils.snippets")
 

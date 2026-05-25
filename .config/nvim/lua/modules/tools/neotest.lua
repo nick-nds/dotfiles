@@ -86,58 +86,22 @@ return {
         -- Vitest adapter for containerized Node.js projects
         require("neotest-vitest")({
           vitestCommand = function()
-            local testing = require('testing')
-            
-            -- Validate containers first
-            local containers_ok, container_msg = testing.validate_containers()
-            if not containers_ok then
-              vim.notify("Neotest Container Error: " .. container_msg, vim.log.levels.ERROR)
-              return nil
+            if vim.fn.filereadable("node_modules/.bin/vitest") == 1 then
+              return "node_modules/.bin/vitest"
             end
-            
-            local service = testing.find_service_name("node")
-            if service then
-              return "docker compose exec -T " .. service .. " npx vitest"
-            else
-              vim.notify("No Node.js service found for Neotest Vitest", vim.log.levels.ERROR)
-              return nil
-            end
+            return "npx vitest"
           end,
         }),
         
-        -- Jest adapter for containerized Node.js projects  
+        -- Jest adapter for containerized Node.js projects
         require("neotest-jest")({
           jestCommand = function()
-            local testing = require('testing')
-            
-            -- Validate containers first
-            local containers_ok, container_msg = testing.validate_containers()
-            if not containers_ok then
-              vim.notify("Neotest Container Error: " .. container_msg, vim.log.levels.ERROR)
-              return nil
+            if vim.fn.filereadable("node_modules/.bin/jest") == 1 then
+              return "node_modules/.bin/jest"
             end
-            
-            local service = testing.find_service_name("node")
-            if service then
-              return "docker compose exec -T " .. service .. " npx jest"
-            else
-              vim.notify("No Node.js service found for Neotest Jest", vim.log.levels.ERROR)
-              return nil
-            end
+            return "npx jest"
           end,
         }),
-      },
-      
-      -- Enhanced output and status
-      output = {
-        enabled = true,
-        open_on_run = false,
-      },
-      
-      status = {
-        enabled = true,
-        signs = true,
-        virtual_text = true,
       },
       
       -- Configure status and output display

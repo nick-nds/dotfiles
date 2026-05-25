@@ -37,27 +37,28 @@ function M.setup()
     ls.add_snippets("vue", vue)
     
     -- Add filetype extensions
-    ls.filetype_extend("typescript", { "vue" })
-    ls.filetype_extend("javascript", { "vue" })
-    ls.filetype_extend("vue", { "html" })
+    ls.filetype_extend("vue", { "html", "javascript", "typescript" })
     
     -- Add common snippets available in all filetypes
     ls.add_snippets("all", {
         ls.snippet("date", {
             ls.function_node(function() return os.date("%Y-%m-%d") end, {})
         }),
-        ls.snippet("cl", {
-            ls.text_node("console.log("),
-            ls.insert_node(1, "value"),
-            ls.text_node(");")
-        }),
         -- Simple test snippet that should work in any file
         ls.snippet("test", {
             ls.text_node("This is a test snippet!"),
         })
     })
-    
-    vim.notify("Snippets loaded successfully")
+
+    for _, ft in ipairs({ "javascript", "typescript", "javascriptreact", "typescriptreact", "vue" }) do
+        ls.add_snippets(ft, {
+            ls.snippet("cl", {
+                ls.text_node("console.log("),
+                ls.insert_node(1, "value"),
+                ls.text_node(");")
+            }),
+        })
+    end
 end
 
 -- Function to reload snippets
@@ -72,32 +73,8 @@ function M.reload()
     vim.notify("Snippets reloaded successfully")
 end
 
--- Set up key mappings for LuaSnip
-function M.setup_keymaps()
-    local ls = require("luasnip")
-    
-    -- Tab to expand and jump forward in snippet
-    vim.keymap.set({ "i", "s" }, "<Tab>", function()
-        if ls.expand_or_jumpable() then
-            return ls.expand_or_jump()
-        else
-            return "<Tab>"
-        end
-    end, { expr = true, silent = true })
-    
-    -- Shift+Tab to jump backward in snippet
-    vim.keymap.set({ "i", "s" }, "<S-Tab>", function()
-        if ls.jumpable(-1) then
-            return ls.jump(-1)
-        else
-            return "<S-Tab>"
-        end
-    end, { expr = true, silent = true })
-end
-
--- Setup snippets and keymaps immediately
+-- Setup snippets immediately when required
 M.setup()
-M.setup_keymaps()
 
 vim.api.nvim_create_user_command("SnippetsReload", function()
     M.reload()

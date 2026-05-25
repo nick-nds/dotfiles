@@ -17,12 +17,19 @@ return {
     -- tpope's comment
     'tpope/vim-commentary',
 
-    -- A Vim plugin that manages your tag files
-    'ludovicchabant/vim-gutentags',
-
     -- Vim plugin that displays tags in a window, ordered by scope
     'preservim/tagbar',
 
     -- A lightweight Vim/Neovim plugin to display buffers and tabs in the tabline 
     -- 'pacha/vem-tabline',
+    
+    {
+      "iamcco/markdown-preview.nvim",
+      cmd = { "MarkdownPreviewToggle", "MarkdownPreview", "MarkdownPreviewStop" },
+      build = "cd app && npm install",
+      init = function()
+        vim.g.mkdp_filetypes = { "markdown" }
+      end,
+      ft = { "markdown" },
+    },
 }
