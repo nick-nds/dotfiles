@@ -103,7 +103,7 @@ end
 
 -- Restart heavy LSP servers
 function M.restart_heavy_servers()
-  local heavy_servers = { "ts_ls", "volar", "phpactor", "tailwindcss" }
+  local heavy_servers = { "ts_ls", "vue_ls", "phpactor", "tailwindcss" }
   local restarted = {}
   local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
   
@@ -126,7 +126,7 @@ end
 
 -- Stop non-essential LSP servers
 function M.stop_non_essential()
-  local essential_servers = { "phpactor", "volar", "ts_ls" }
+  local essential_servers = { "phpactor", "vue_ls", "ts_ls" }
   local stopped = {}
   local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
   

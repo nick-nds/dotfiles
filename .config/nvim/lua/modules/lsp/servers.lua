@@ -7,7 +7,7 @@ local M = {}
 -- NOTE: Use lspconfig server names, not Mason package names
 M.servers = {
   "phpactor",              -- PHP/Laravel (essential)
-  "volar",                 -- Vue 3 (lspconfig name, Mason installs as 'vue-language-server')
+  "vue_ls",                -- Vue 3 (lspconfig name, Mason installs as 'vue-language-server')
   "ts_ls",                 -- TypeScript/JavaScript (lspconfig name, Mason installs as 'typescript-language-server')
   -- "tailwindcss",        -- Tailwind (disabled - use manual control via tools/tailwind_control.lua)
   "jsonls",                -- JSON
@@ -80,7 +80,7 @@ M.server_configs = {
   },
 
   -- Vue 3 LSP (Takeover mode) - Optimized
-  volar = { -- lspconfig name is still 'volar' even though Mason package is 'vue-language-server'
+  vue_ls = {
     on_attach = function(client, bufnr)
       -- Disable expensive features for performance
       client.server_capabilities.documentFormattingProvider = false -- Use Prettier

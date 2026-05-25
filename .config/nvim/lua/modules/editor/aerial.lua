@@ -171,7 +171,7 @@ return {
         phpactor = 10,
         -- TypeScript/JavaScript
         ts_ls = 10,
-        volar = 10,
+        vue_ls = 10,
         -- Others
         pyright = 10,
       },
