@@ -1,7 +1,6 @@
 return {
     'mfussenegger/nvim-dap',
     lazy = true,
-    event = "VeryLazy",
     dependencies = {
         "rcarriga/nvim-dap-ui",
         "theHamsta/nvim-dap-virtual-text",
@@ -100,47 +99,17 @@ return {
         table.insert(dap.configurations.php, {
             type = 'php',
             request = 'launch',
+            name = 'Listen for Xdebug (new docker setup)',
+            port = 9003,
+            pathMappings = {
+                ['/var/www/'] = cwd .. '/'
+            }
+        })
+
+        table.insert(dap.configurations.php, {
+            type = 'php',
+            request = 'launch',
             name = 'Listen for Xdebug (all)',
-            port = 9003,
-            pathMappings = {
-                ['/app/'] = cwd .. '/'
-            }
-        })
-
-        table.insert(dap.configurations.php, {
-            type = 'php',
-            request = 'launch',
-            name = 'Listen for Xdebug farmd',
-            port = 9003,
-            pathMappings = {
-                ['/app/'] = cwd .. '/'
-            }
-        })
-
-        table.insert(dap.configurations.php, {
-            type = 'php',
-            request = 'launch',
-            name = 'Listen for Xdebug messie',
-            port = 9003,
-            pathMappings = {
-                ['/app/'] = cwd .. '/'
-            }
-        })
-
-        table.insert(dap.configurations.php, {
-            type = 'php',
-            request = 'launch',
-            name = 'Listen for Xdebug crm',
-            port = 9003,
-            pathMappings = {
-                ['/app/'] = cwd .. '/'
-            }
-        })
-
-        table.insert(dap.configurations.php, {
-            type = 'php',
-            request = 'launch',
-            name = 'Listen for Xdebug dg',
             port = 9003,
             pathMappings = {
                 ['/app/'] = cwd .. '/'

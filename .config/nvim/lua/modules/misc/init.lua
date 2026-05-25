@@ -9,7 +9,7 @@ return {
 	 'christoomey/vim-system-copy',
 
 	 --A git blame plugin for neovim inspired by VS Code's GitLens plugin
-	 'APZelos/blamer.nvim',
+	 { 'APZelos/blamer.nvim', cmd = { "BlamerToggle", "BlamerShow", "BlamerHide" } },
 
     -- A lightweight Vim/Neovim plugin to display buffers and tabs in the tabline 
     -- 'pacha/vem-tabline',

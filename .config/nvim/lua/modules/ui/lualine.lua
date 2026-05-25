@@ -41,19 +41,23 @@ return {
             return ''
         end
 
-        -- Custom component for Docker indicator
+        -- Custom component for Docker indicator (cached)
+        local docker_indicator_cache = nil
         local function docker_indicator()
+            if docker_indicator_cache ~= nil then return docker_indicator_cache end
+            docker_indicator_cache = ''
             if vim.fn.filereadable('.env') == 1 then
                 local ok, env = pcall(vim.fn.readfile, '.env')
                 if ok and env then
                     for _, line in ipairs(env) do
                         if line:match('^COMPOSE_PROJECT=') then
-                            return '󰡨 Docker'
+                            docker_indicator_cache = '󰡨 Docker'
+                            break
                         end
                     end
                 end
             end
-            return ''
+            return docker_indicator_cache
         end
 
         require('lualine').setup({
@@ -133,7 +137,7 @@ return {
                     },
                     {
                         'diagnostics',
-                        sources = { 'nvim_lsp', 'nvim_diagnostic' },
+                        sources = { 'nvim_diagnostic' },
                         sections = { 'error', 'warn', 'info', 'hint' },
                         symbols = {
                             error = ' ',

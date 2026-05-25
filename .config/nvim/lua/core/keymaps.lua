@@ -13,7 +13,7 @@ vim.keymap.set({'n', 'v'}, 'cp', '"+y', opts) -- Yank to system clipboard
 vim.keymap.set('n', '<leader>e', '<cmd>q<cr>',  opts) --quit vim
 vim.keymap.set('n', '<leader>q', '<cmd>qa<cr>',  opts) --quit vim
 vim.keymap.set('n', '<leader>T', '<cmd>tabclose<cr>',  opts) --close active tab
-vim.keymap.set('n', '<leader>t', '<cmd>tabs<cr>',  opts) --view tabs
+vim.keymap.set('n', '<leader>Tl', '<cmd>tabs<cr>',  opts) --view tabs
 vim.keymap.set('n', '<C-t>', '<cmd>tabnew<cr>',  opts) --new tab
 vim.keymap.set('n', '<C-left>', '<cmd>tabmove -1<cr>',  opts) --move tab left
 vim.keymap.set('n', '<C-right>', '<cmd>tabmove +1<cr>',  opts) --move tab right
@@ -31,8 +31,6 @@ vim.keymap.set('n', '<leader>ss', function()
         vim.notify("Error reloading snippets: " .. tostring(error), vim.log.levels.ERROR)
     end
 end, { noremap = true, silent = true, desc = "Reload snippets" })
-
--- Laravel Pint tools loaded when needed
 
 local lsp_tools_loaded = false
 vim.api.nvim_create_autocmd("LspAttach", {

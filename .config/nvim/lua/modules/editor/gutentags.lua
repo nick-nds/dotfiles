@@ -1,7 +1,6 @@
 return {
   "ludovicchabant/vim-gutentags",
-  lazy = false, -- Load immediately to start indexing
-  event = { "BufReadPost", "BufNewFile" },
+  lazy = false,
   init = function()
     -- Gutentags configuration must be set before plugin loads
 
