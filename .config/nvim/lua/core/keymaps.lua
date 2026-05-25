@@ -43,19 +43,8 @@ local lsp_control = require("modules.lsp.control")
 lsp_control.setup()
 
 -- Global LSP keybindings (fallback if buffer-local ones don't work)
-vim.keymap.set('n', '<leader>gd', function()
-  local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
-  local clients = get_clients({ bufnr = 0 })
-  if #clients == 0 then
-    vim.notify("No LSP clients attached to current buffer", vim.log.levels.WARN)
-    return
-  end
-  
-  vim.notify(string.format("Global go to definition (clients: %s)", 
-    table.concat(vim.tbl_map(function(c) return c.name end, clients), ", ")), 
-    vim.log.levels.INFO)
-  vim.lsp.buf.definition()
-end, { noremap = true, silent = true, desc = "Go to Definition (Global)" })
+vim.keymap.set('n', '<leader>gd', vim.lsp.buf.definition,
+  { noremap = true, silent = true, desc = "Go to Definition (Global)" })
 
 -- Basic vim settings
 vim.opt.shortmess:append "c"

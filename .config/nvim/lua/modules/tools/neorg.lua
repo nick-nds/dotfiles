@@ -306,35 +306,10 @@ task_id: %s
       end
     end, { desc = "Open task note file" })
     
-    -- Set LocalLeader for Neorg files and add debug keybindings
+    -- Set buffer-local keybindings for norg files
     vim.api.nvim_create_autocmd("FileType", {
       pattern = "norg",
       callback = function()
-        vim.g.maplocalleader = ","
-        
-        -- Debug LocalLeader setup
-        vim.notify("Neorg file loaded. LocalLeader should be: " .. (vim.g.maplocalleader or "NOT SET"), vim.log.levels.INFO)
-        
-        -- Simple test that should always work
-        vim.keymap.set("n", ",simple", function()
-          vim.notify("Simple comma test works!", vim.log.levels.INFO)
-        end, { buffer = true, desc = "Simple test" })
-        
-        -- Test multiple LocalLeader formats
-        vim.keymap.set("n", ",test", function()
-          vim.notify("Direct comma test works!", vim.log.levels.INFO)
-        end, { buffer = true, desc = "Test comma directly" })
-        
-        vim.keymap.set("n", "<LocalLeader>test", function()
-          vim.notify("LocalLeader test works! LocalLeader = " .. (vim.g.maplocalleader or "NONE"), vim.log.levels.INFO)
-        end, { buffer = true, desc = "Test LocalLeader" })
-        
-        -- Check what LocalLeader is actually set to
-        vim.keymap.set("n", ",check", function()
-          vim.notify("Current LocalLeader: " .. (vim.g.maplocalleader or "NOT SET"), vim.log.levels.INFO)
-          vim.notify("Current Leader: " .. (vim.g.mapleader or "NOT SET"), vim.log.levels.INFO)
-        end, { buffer = true, desc = "Check leader settings" })
-        
         -- Helper function to safely call Neorg todo functions
         local function safe_todo_call(func_name)
           local ok, neorg = pcall(require, "neorg")

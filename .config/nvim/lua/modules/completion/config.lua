@@ -30,8 +30,6 @@ M.sources = {
 -- Custom formatting with icons and source labels
 M.formatting = {
   format = function(entry, vim_item)
-    local lspkind = require('lspkind')
-    
     -- Custom icon mappings
     local kind_icons = {
       Text = "󰉿",
@@ -65,10 +63,8 @@ M.formatting = {
       buffer = "[Buffer]",
       nvim_lsp = "[LSP]",
       luasnip = "[Snippet]",
-      nvim_lua = "[Lua]",
       path = "[Path]",
       ctags = "[Tags]",
-      cmp_yanky = "[Yanky]",
     }
     
     -- Apply icon
@@ -102,9 +98,7 @@ M.sorting = {
       require('cmp.config.compare').length,
       require('cmp.config.compare').order,
     }
-    
-    -- Removed Copilot comparator
-    
+
     return comparators
   end,
 }

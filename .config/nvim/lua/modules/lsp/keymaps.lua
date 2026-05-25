@@ -15,9 +15,6 @@ end
 
 -- Global on_attach function for all LSP servers
 M.on_attach = function(client, bufnr)
-  -- Debug: notify when LSP attaches
-  vim.notify("LSP attached: " .. client.name .. " to buffer " .. bufnr, vim.log.levels.INFO)
-  
   -- Enable completion triggered by <c-x><c-o>
   vim.bo[bufnr].omnifunc = 'v:lua.vim.lsp.omnifunc'
 
@@ -34,20 +31,8 @@ M.on_attach = function(client, bufnr)
   vim.keymap.set("n", "K", vim.lsp.buf.hover, 
     vim.tbl_extend("force", opts, { desc = "Hover Documentation" }))
   
-  vim.keymap.set("n", "<leader>gd", function()
-    local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
-    local clients = get_clients({ bufnr = bufnr })
-    if #clients == 0 then
-      vim.notify("No LSP clients attached to this buffer", vim.log.levels.WARN)
-      return
-    end
-    
-    vim.notify(string.format("Go to Definition (clients: %s)", 
-      table.concat(vim.tbl_map(function(c) return c.name end, clients), ", ")), 
-      vim.log.levels.INFO)
-    
-    vim.lsp.buf.definition()
-  end, vim.tbl_extend("force", opts, { desc = "Go to Definition" }))
+  vim.keymap.set("n", "<leader>gd", vim.lsp.buf.definition,
+    vim.tbl_extend("force", opts, { desc = "Go to Definition" }))
   
   vim.keymap.set("n", "<leader>gr", vim.lsp.buf.references, 
     vim.tbl_extend("force", opts, { desc = "Find References" }))

@@ -436,27 +436,4 @@ M.server_configs = {
   -- },
 }
 
--- Setup all servers with lspconfig
-M.setup_servers = function()
-  local lspconfig = require("lspconfig")
-  local lsp_config = require("modules.lsp.keymaps")
-  
-  for server_name, config in pairs(M.server_configs) do
-    -- Merge with default config
-    local server_config = vim.tbl_deep_extend("force", {
-      capabilities = lsp_config.get_capabilities(),
-      on_attach = lsp_config.on_attach,
-    }, config)
-    
-    -- Setup server with error handling
-    local ok, err = pcall(function()
-      lspconfig[server_name].setup(server_config)
-    end)
-    
-    if not ok then
-      vim.notify("Failed to setup LSP server: " .. server_name .. " - " .. tostring(err), vim.log.levels.WARN)
-    end
-  end
-end
-
 return M
