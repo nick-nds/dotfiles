@@ -34,29 +34,27 @@ end, { noremap = true, silent = true, desc = "Reload snippets" })
 
 -- Laravel Pint tools loaded when needed
 
--- Load Tailwind control tools
-local tailwind_control = require("modules.lsp.tailwind")
-tailwind_control.setup()
-
--- Load LSP control and monitoring
-local lsp_control = require("modules.lsp.control")
-lsp_control.setup()
+local lsp_tools_loaded = false
+vim.api.nvim_create_autocmd("LspAttach", {
+  callback = function()
+    if lsp_tools_loaded then return end
+    lsp_tools_loaded = true
+    require("modules.lsp.tailwind").setup()
+    require("modules.lsp.control").setup()
+  end,
+})
 
 -- Global LSP keybindings (fallback if buffer-local ones don't work)
 vim.keymap.set('n', '<leader>gd', vim.lsp.buf.definition,
   { noremap = true, silent = true, desc = "Go to Definition (Global)" })
 
--- Basic vim settings
-vim.opt.shortmess:append "c"
-vim.opt.whichwrap:append "<,>,[,],h,l"
-
--- Make compatible with st, truecolors
-vim["&t_8f"] = "\\<Esc>[38;2;%lu;%lu;%lum"
-vim["&t_8b"] = "\\<Esc>[48;2;%lu;%lu;%lum"
-vim.opt.termguicolors = true
-
 -- Macros
-vim.cmd [[set formatoptions-=cro]]
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "*",
+  callback = function()
+    vim.opt_local.formatoptions:remove({ "c", "r", "o" })
+  end,
+})
 
 -- Config commands
 vim.api.nvim_create_user_command('KeybindingsEdit', function()

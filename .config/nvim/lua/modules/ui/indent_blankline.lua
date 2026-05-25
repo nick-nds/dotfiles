@@ -1,10 +1,7 @@
 return {
     "lukas-reineke/indent-blankline.nvim",
     main = "ibl",
-    opts = {},
     config = function()
-        require("ibl").setup()
-
         local highlight = {
             "RainbowRed",
             "RainbowYellow",

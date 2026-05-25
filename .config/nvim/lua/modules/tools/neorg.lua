@@ -63,8 +63,8 @@ return {
     vim.keymap.set("n", "<leader>ni", ":Neorg index<CR>", { desc = "Open Neorg index" })
     vim.keymap.set("n", "<leader>nr", ":Neorg return<CR>", { desc = "Return from Neorg" })
     vim.keymap.set("n", "<leader>nj", ":Neorg journal today<CR>", { desc = "Open today's journal" })
-    vim.keymap.set("n", "<leader>ny", ":Neorg journal yesterday<CR>", { desc = "Open yesterday's journal" })
-    vim.keymap.set("n", "<leader>nt", ":Neorg journal tomorrow<CR>", { desc = "Open tomorrow's journal" })
+    vim.keymap.set("n", "<leader>njy", ":Neorg journal yesterday<CR>", { desc = "Open yesterday's journal" })
+    vim.keymap.set("n", "<leader>njt", ":Neorg journal tomorrow<CR>", { desc = "Open tomorrow's journal" })
 
     -- Task Management keybindings
     vim.keymap.set("n", "<leader>tC", function()

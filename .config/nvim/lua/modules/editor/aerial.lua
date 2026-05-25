@@ -140,11 +140,7 @@ return {
     update_events = "TextChanged,InsertLeave",
 
     -- Virtual text indicator in source buffer
-    on_attach = function(bufnr)
-      -- Add buffer-local keymaps when aerial attaches
-      vim.keymap.set("n", "{", "<cmd>AerialPrev<CR>", { buffer = bufnr, desc = "Jump to previous symbol" })
-      vim.keymap.set("n", "}", "<cmd>AerialNext<CR>", { buffer = bufnr, desc = "Jump to next symbol" })
-    end,
+    on_attach = function(bufnr) end,
 
     -- Language-specific settings
     -- Disable for certain filetypes
@@ -235,7 +231,7 @@ return {
     if has_telescope then
       telescope.load_extension("aerial")
 
-      keymap("n", "<leader>fs", "<cmd>Telescope aerial<CR>",
+      keymap("n", "<leader>fS", "<cmd>Telescope aerial<CR>",
         vim.tbl_extend("force", aerial_opts, { desc = "Find symbols (Aerial)" }))
     end
 

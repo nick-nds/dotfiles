@@ -109,7 +109,6 @@ return {
     -- Tag search with Telescope integration (if available)
     local ok, telescope = pcall(require, 'telescope.builtin')
     if ok then
-      keymap('n', '<leader>ft', telescope.tags, vim.tbl_extend('force', opts, { desc = 'Find tags (Telescope)' }))
       keymap('n', '<leader>fT', telescope.current_buffer_tags, vim.tbl_extend('force', opts, { desc = 'Find buffer tags (Telescope)' }))
     end
 
