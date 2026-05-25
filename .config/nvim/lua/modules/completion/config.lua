@@ -24,7 +24,6 @@ M.sources = {
     }
   },
   { name = 'path', priority = 250, group_index = 2 },
-  { name = 'ctags', priority = 100, group_index = 3 },
 }
 
 -- Custom formatting with icons and source labels
@@ -64,7 +63,6 @@ M.formatting = {
       nvim_lsp = "[LSP]",
       luasnip = "[Snippet]",
       path = "[Path]",
-      ctags = "[Tags]",
     }
     
     -- Apply icon
