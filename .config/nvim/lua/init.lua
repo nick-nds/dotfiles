@@ -41,8 +41,6 @@ local modules = {
   require('modules.tools.toggleterm'),
   require('modules.tools.nvim-dap'),
   require('modules.tools.neotest'),
-  require('modules.tools.neorg'),
-  require('modules.tools.obsidian-nvim'),
   require('modules.tools.emmet'),
   require('modules.tools.ledger'),
   
