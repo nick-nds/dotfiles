@@ -270,7 +270,7 @@ function M.setup()
     { desc = "Toggle buffer LSP" })
   
   -- Auto-monitoring timer
-  local timer = vim.loop.new_timer()
+  local timer = vim.uv.new_timer()
   if timer then
     timer:start(config.memory_check_interval, config.memory_check_interval, 
       vim.schedule_wrap(auto_monitor))

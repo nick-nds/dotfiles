@@ -196,8 +196,8 @@ M.setup_diagnostics = function()
     -- Create floating window
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-    vim.api.nvim_buf_set_option(buf, 'modifiable', false)
-    vim.api.nvim_buf_set_option(buf, 'buftype', 'nofile')
+    vim.bo[buf].modifiable = false
+    vim.bo[buf].buftype = 'nofile'
     
     local width = math.min(100, vim.o.columns - 4)
     local height = math.min(#lines, vim.o.lines - 4)
@@ -224,7 +224,7 @@ M.setup_diagnostics = function()
     end
     
     -- Syntax highlighting for better readability
-    vim.api.nvim_win_set_option(win, 'wrap', true)
+    vim.wo[win].wrap = true
     vim.cmd('syntax match DiagnosticFullHeader /^=== Diagnostic .* ===$/') 
     vim.cmd('syntax match DiagnosticFullLabel /^\\(Severity\\|Source\\|Code\\|Message\\):/') 
     vim.cmd('hi link DiagnosticFullHeader Title')

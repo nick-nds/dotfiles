@@ -20,11 +20,10 @@ return {
               }
             },
         })
-        -- disable folding in telescope's result window
-        vim.api.nvim_exec([[
-            autocmd! FileType TelescopeResults setlocal nofoldenable
-        ]], false)
-        local dropdown = require('telescope.themes').get_dropdown()
+        vim.api.nvim_create_autocmd("FileType", {
+            pattern = "TelescopeResults",
+            callback = function() vim.opt_local.foldenable = false end,
+        })
     end,
     keys = {
         -- Store last search for replay functionality

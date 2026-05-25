@@ -9,7 +9,8 @@ local tailwind_enabled = true
 -- Get Tailwind clients
 local function get_tailwind_clients()
   local clients = {}
-  for _, client in pairs(vim.lsp.get_active_clients()) do
+  local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
+  for _, client in pairs(get_clients()) do
     if client.name == "tailwindcss" then
       table.insert(clients, client)
     end
@@ -159,7 +160,7 @@ function M.setup()
     { desc = "Show Tailwind CSS LSP status" })
   
   -- Auto-monitor timer (check every 30 seconds)
-  local timer = vim.loop.new_timer()
+  local timer = vim.uv.new_timer()
   if timer then
     timer:start(30000, 30000, vim.schedule_wrap(M.monitor_resources))
   end
