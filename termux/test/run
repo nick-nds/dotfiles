@@ -224,5 +224,9 @@ tmux kill-window -t home:home; session
 check "session: a closed dashboard is rebuilt" "$whole" "$(panes)"
 tmux kill-server
 
+# --- bridge
+check "bridge: burst counting" "bridge ok" "$(javac -d "$CASE" "$ROOT"/bridge/Burst.java \
+    "$ROOT"/bridge/test/BurstTest.java 2>&1 && java -cp "$CASE" BurstTest 2>&1)"
+
 echo "$((count - fails))/$count passed"
 [ "$fails" -eq 0 ]

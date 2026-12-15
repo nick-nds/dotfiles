@@ -17,7 +17,7 @@ if [ ! -f "$key" ]; then
     chmod 600 "$key"
 fi
 "$tools/aapt2" link -o "$work/app.apk" --manifest AndroidManifest.xml -I "$platform"
-javac --release 11 -cp "$platform" -d "$work" HomeActivity.java
+javac --release 11 -cp "$platform" -d "$work" ./*.java
 "$tools/d8" --min-api 24 --lib "$platform" --output "$work" "$work"/local/termuxhome/*.class
 (cd "$work" && jar uf app.apk classes.dex)
 "$tools/zipalign" -f 4 "$work/app.apk" "$work/aligned.apk"

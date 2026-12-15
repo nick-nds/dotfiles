@@ -1,5 +1,8 @@
 Termux home screen
 
+If the launcher is stuck: press Home three times quickly for the default launcher.
+Three more presses bring Termux back.
+
 On the phone:
   echo 'New Delhi' > ~/.config/home/city   weather for a city; delete the file to hide it
   touch ~/.config/home/unread              unread counts; first allow Termux:API under
@@ -11,3 +14,4 @@ On the phone:
 On the PC:
   ./test/run    run the script tests
   ./deploy      copy everything to the phone (type `sshd` in Termux first)
+  ./bridge/build home.apk && adb install -r home.apk    update the bridge app
