@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Print the info block. Reads only the cache, df and /proc, so it is instant.
+set -uo pipefail
+cache=${HOME_CACHE:-$HOME/.cache/home}
+dim='' reset=''
+if [ -t 1 ] || [ -n "${HOME_COLOR:-}" ]; then dim=$'\e[38;5;245m' reset=$'\e[0m'; fi
+
+row() { printf '  %s%-10s%s %s\n' "$dim" "$1" "$reset" "${2:--}"; }
+
+# after 3 hours offline, no weather is better than wrong weather
+[ -n "$(find "$cache/weather" -size +0 -mmin -180 2>/dev/null)" ] && row weather "$(cat "$cache/weather")"
+row battery "$(jq -r '
+    {CHARGING: "charging", FULL: "full"}[.status] as $state |
+    "\(.percentage)%, \(.temperature | floor)°C, \($state // "not charging")"
+    ' "$cache/battery.json" 2>/dev/null)"
+row storage "$(df -Pk "$HOME" |
+    awk 'NR == 2 { printf "%.0f of %.0f GB", $3 * 1024 / 1e9, $2 * 1024 / 1e9 }')"
+row memory "$(awk '/^MemTotal/ { total = $2 } /^MemAvailable/ { free = $2 }
+    END { printf "%.1f of %.1f GB", (total - free) * 1024 / 1e9, total * 1024 / 1e9 }' \
+    "${HOME_MEMINFO:-/proc/meminfo}")"
+if [ -s "$cache/counts" ]; then
+    row unread "$(sed -E 's/^whatsapp=([0-9]+) missed=([0-9]+)$/whatsapp \1   missed calls \2/
+        s|^off$|off, see ~/.config/home/README|' "$cache/counts")"
+fi

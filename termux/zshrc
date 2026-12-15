@@ -1,0 +1,17 @@
+export PATH=$HOME/bin:$PATH
+export HOME_FZF_COLORS='dark,bg+:#3c3836,fg:#a89984,fg+:#ebdbb2,hl:#fabd2f,hl+:#fabd2f,prompt:#fe8019,pointer:#fe8019,gutter:-1'
+HISTFILE=~/.zsh_history HISTSIZE=20000 SAVEHIST=20000
+setopt share_history hist_ignore_all_dups prompt_subst
+autoload -Uz compinit && compinit
+bindkey -v
+PROMPT='%F{blue}%~%f %(?.%F{yellow}.%F{red})❯%f '
+
+# Restart the dashboard whenever it ends. If it ends within seconds it is broken,
+# so stop and leave this shell for repairs.
+if [[ -o interactive && -z $TMUX && -z $SSH_CONNECTION ]]; then
+    while true; do
+        dashboard_started=$SECONDS
+        home-session
+        (( SECONDS - dashboard_started < 5 )) && break
+    done
+fi

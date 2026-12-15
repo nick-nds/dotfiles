@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Copy the home screen files to the phone over USB.
+set -euo pipefail
+cd "$(dirname "$0")"
+adb forward tcp:8022 tcp:8022 > /dev/null
+tar -c bin | ssh termux 'mkdir -p ~/.config/home && tar -x -C ~ && chmod +x ~/bin/*'
+for pair in tmux.conf:.tmux.conf zshrc:.zshrc \
+    termux.properties:.termux/termux.properties \
+    colors.properties:.termux/colors.properties \
+    README:.config/home/README; do
+    if [ -f "${pair%%:*}" ]; then
+        # shellcheck disable=SC2029 # the target name is meant to expand here
+        ssh termux "cat > ~/${pair#*:}" < "${pair%%:*}"
+    fi
+done
+ssh termux 'termux-reload-settings'

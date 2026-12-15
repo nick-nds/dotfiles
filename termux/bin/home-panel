@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Redraw the info block every 30 s; refresh slow values every other round.
+trap '' INT
+stty -echo
+# Claim the mouse and ignore it: otherwise a swipe puts this pane into tmux's
+# scroll mode, which freezes the display.
+printf '\e[?25l\e[?1000h'
+round=0
+while true; do
+    if [ $((round++ % 2)) -eq 0 ]; then home-refresh & fi
+    home-reload > /dev/null 2>&1 &
+    block=$(HOME_COLOR=1 home-info)
+    # overwrite in place: clearing the whole pane first would flicker
+    printf '\e[H\e[K\n%s\e[J' "${block//$'\n'/$'\e[K\n'}"
+    # the first redraw comes early so fresh values show soon after start
+    if [ "$round" -eq 1 ]; then sleep 3; else sleep 30; fi
+done

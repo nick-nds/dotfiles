@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the app list: label<TAB>package/activity<TAB>apk-path, sorted by label.
+set -euo pipefail
+cache=${HOME_CACHE:-$HOME/.cache/home}
+list=$cache/apps.tsv
+mkdir -p "$cache"
+
+declare -A apk_of known
+while IFS= read -r line; do
+    line=${line#package:}
+    apk_of[${line##*=}]=${line%=*} # paths contain '=' themselves
+done < <(pm list packages -f)
+
+if [ -f "$list" ]; then
+    while IFS=$'\t' read -r label component apk; do
+        known[$component$'\t'$apk]=$label
+    done < "$list"
+fi
+
+# --user 0: without it Android treats the query as cross-user and refuses.
+found=$(cmd package query-activities --brief --user 0 \
+    -a android.intent.action.MAIN -c android.intent.category.LAUNCHER)
+components=$(grep -oE '[[:alnum:]._]+/[[:alnum:]._$]+' <<< "$found" | sort -u)
+
+new=$(mktemp "$cache/apps.XXXXXX")
+while IFS= read -r component; do
+    package=${component%%/*}
+    apk=${apk_of[$package]:-}
+    label=${known[$component$'\t'$apk]:-}
+    if [ -z "$label" ]; then
+        # aapt can exit non-zero after printing a usable label
+        label=$({ aapt dump badging "$apk" 2>/dev/null || true; } |
+            sed -n "s/^application-label:'\(.*\)'\$/\1/p")
+    fi
+    printf '%s\t%s\t%s\n' "${label:-$package}" "$component" "$apk"
+done <<< "$components" | sort -f > "$new"
+mv "$new" "$list"

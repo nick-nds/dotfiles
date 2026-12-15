@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Attach the home dashboard, creating or repairing it first if needed.
+set -uo pipefail
+
+build() { # the command that creates the window, as arguments
+    "$@" -n home home-panel &&
+        tmux set-option -w -t '=home:=home' remain-on-exit on &&
+        tmux split-window -v -t '=home:=home' home-prompt
+}
+
+if [ "$(tmux list-panes -t '=home:=home' 2>/dev/null | wc -l)" -ne 2 ]; then
+    # Clear a half-built dashboard first; with no other window this ends the session.
+    tmux kill-window -t '=home:=home' 2>/dev/null
+    if tmux has-session -t '=home' 2>/dev/null; then
+        build tmux new-window -t '=home:1'
+    else
+        build tmux new-session -d -s home
+    fi
+fi
+tmux attach-session -t '=home'

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Refresh slow values into the cache. A source that fails keeps its old file.
+set -uo pipefail
+cache=${HOME_CACHE:-$HOME/.cache/home}
+city_file=$HOME/.config/home/city
+unread_switch=$HOME/.config/home/unread
+mkdir -p "$cache"
+
+store() { # file, content on stdin; replaces atomically, ignores empty input
+    local new=$cache/$1.new # fixed name: a killed run leaves nothing to pile up
+    cat > "$new"
+    if [ -s "$new" ]; then mv "$new" "$cache/$1"; else rm "$new"; fi
+}
+
+refresh_battery() {
+    timeout 15 termux-battery-status |
+        jq -ce 'select(.percentage) | {percentage, temperature, status}' 2>/dev/null |
+        store battery.json
+}
+
+# Without notification access, Termux:API opens a settings page on every call and
+# gives no way to check first. So this is opt-in, and one failure switches it off.
+refresh_counts() {
+    local counts
+    [ -e "$unread_switch" ] || return 0
+    # only the numbers leave the pipe, never notification text
+    counts=$(timeout 15 termux-notification-list | jq -r '
+        def count(f): map(select(f)) | length;
+        "whatsapp=\(count(.packageName == "com.whatsapp" and .title != "WhatsApp"))" +
+        " missed=\(count(.packageName == "com.android.dialer" and ((.title // "") | test("missed"; "i"))))"
+        ' 2>/dev/null)
+    if [ -z "$counts" ]; then
+        rm "$unread_switch"
+        counts=off
+    fi
+    echo "$counts" | store counts
+}
+
+refresh_weather() {
+    local city reply
+    city=$(head -n 1 "$city_file" 2>/dev/null)
+    if [ -z "$city" ]; then
+        [ ! -f "$cache/weather" ] || rm "$cache/weather"
+        return
+    fi
+    # fresh for 30 minutes; after a failure, wait 10 before asking again
+    if [ ! "$city_file" -nt "$cache/weather.tried" ] &&
+        [ -n "$(find "$cache/weather" -mmin -30 2>/dev/null
+            find "$cache/weather.tried" -mmin -10 2>/dev/null)" ]; then return; fi
+    touch "$cache/weather.tried"
+    reply=$(curl -sf -m 10 "https://wttr.in/$(jq -rn --arg c "$city" '$c | @uri')?format=%t+%C") || return
+    # wttr.in can answer 200 with an error page
+    if [ "${#reply}" -le 60 ] && [[ $reply == *°* ]]; then
+        echo "${reply#+}" | store weather
+    fi
+}
+
+refresh_battery
+refresh_counts
+refresh_weather

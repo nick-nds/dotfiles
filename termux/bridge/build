@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Build and sign the bridge app: ./build <output.apk>
+set -euo pipefail
+out=$(realpath "$1")
+cd "$(dirname "$0")"
+sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+tools=$sdk/build-tools/36.0.0
+platform=$sdk/platforms/android-36/android.jar
+key=$HOME/.android/termuxhome.keystore # losing it means uninstalling before an update
+work=$(mktemp -d)
+trap 'find "$work" -delete' EXIT
+
+if [ ! -f "$key" ]; then
+    mkdir -p "$(dirname "$key")"
+    keytool -genkeypair -keystore "$key" -storepass android -keypass android \
+        -alias home -keyalg RSA -keysize 2048 -validity 10000 -dname CN=termuxhome
+    chmod 600 "$key"
+fi
+"$tools/aapt2" link -o "$work/app.apk" --manifest AndroidManifest.xml -I "$platform"
+javac --release 11 -cp "$platform" -d "$work" HomeActivity.java
+"$tools/d8" --min-api 24 --lib "$platform" --output "$work" "$work"/local/termuxhome/*.class
+(cd "$work" && jar uf app.apk classes.dex)
+"$tools/zipalign" -f 4 "$work/app.apk" "$work/aligned.apk"
+"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$out" "$work/aligned.apk"

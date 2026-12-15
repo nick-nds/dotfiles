@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# Runs the phone scripts on the PC against stub Android commands.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+WORK=$(mktemp -d)
+trap 'find "$WORK" -delete' EXIT
+fails=0 count=0
+
+check() { # name expected actual
+    count=$((count + 1))
+    if [ "$2" = "$3" ]; then echo "ok   $1"; else
+        fails=$((fails + 1)); printf 'FAIL %s\n  expected: %q\n  actual:   %q\n' "$1" "$2" "$3"; fi
+}
+stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS/$1"; }
+setup() { # fresh cache, stubs and call log for each case
+    CASE=$(mktemp -d "$WORK/case.XXXX"); STUBS=$CASE/stubs; export LOG=$CASE/log
+    export HOME_CACHE=$CASE/cache HOME=$CASE/home
+    mkdir -p "$STUBS" "$HOME"; : > "$LOG"
+    PATH=$STUBS:$ROOT/bin:$ORIGINAL_PATH
+}
+calls() { grep -c "^$1" "$LOG"; }
+ORIGINAL_PATH=$PATH
+T=$'\t'
+
+installed() { # component apk-path, pairs
+    local components='' packages=''
+    while [ $# -gt 0 ]; do
+        components+="    $1"$'\n'; packages+="package:$2=${1%%/*}"$'\n'; shift 2
+    done
+    stub cmd "cat <<'X'
+2 activities found:
+  Activity #0:
+    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true
+${components}X"
+    stub pm "cat <<'X'
+${packages}X"
+}
+stub_labels() { # apk path is the last argument of aapt
+    cat > "$STUBS/aapt" <<'X'
+#!/usr/bin/env bash
+echo "aapt $*" >> "$LOG"
+case "${*: -1}" in
+  */reddit*) echo "application-label:'Reddit'" ;;
+  */camera*) echo "application-label:'camera'" ;;
+  */joe*) echo "application-label:'Joe's \"App\" & Co'" ;;
+  */cal*) echo "application-label:'Calendar'" ;;
+  *) exit 1 ;;
+esac
+X
+    chmod +x "$STUBS/aapt"
+}
+
+# --- home-apps
+setup; stub_labels
+installed com.reddit/launcher.default '/data/app/a==/reddit-b==/base.apk' org.cam/.Cam /sys/camera.apk
+home-apps
+check "apps: sorted ignoring case, exact fields" \
+    "camera${T}org.cam/.Cam${T}/sys/camera.apk
+Reddit${T}com.reddit/launcher.default${T}/data/app/a==/reddit-b==/base.apk" "$(cat "$HOME_CACHE/apps.tsv")"
+: > "$LOG"; home-apps
+check "apps: unchanged apks are not read again" 0 "$(calls aapt)"
+installed com.reddit/launcher.default /data/app/reddit-NEW/base.apk org.cam/.Cam /sys/camera.apk
+home-apps
+check "apps: only an updated apk is read again" 1 "$(calls aapt)"
+
+setup; stub_labels; installed com.joe/.Main /data/joe.apk
+home-apps
+check "apps: quotes and ampersand survive" "Joe's \"App\" & Co" "$(cut -f1 "$HOME_CACHE/apps.tsv")"
+
+setup; stub_labels; installed com.odd/.Main /data/odd.apk
+home-apps
+check "apps: unreadable apk falls back to package name" com.odd "$(cut -f1 "$HOME_CACHE/apps.tsv")"
+
+setup; stub_labels; installed com.reddit/.Main /data/reddit.apk
+home-apps; stub cmd 'echo "SecurityException" >&2; exit 1'
+home-apps 2>/dev/null
+check "apps: failed query keeps the old list" Reddit "$(cut -f1 "$HOME_CACHE/apps.tsv")"
+
+# --- home-prompt
+# what a launcher sends, so Android resumes a running app instead of stacking a copy
+OPEN='am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000'
+pick() { stub fzf "grep -F -- '$1'"; }
+
+setup; stub_labels; stub am 'echo "am $*" >> "$LOG"'
+installed com.google.cal/.Main /data/cal1.apk org.etar/.All /data/cal2.apk
+home-apps; pick org.etar; home-prompt --once
+check "prompt: same label opens its own component" "$OPEN -n org.etar/.All" "$(grep ^am "$LOG")"
+
+setup; stub_labels; installed com.reddit/.Main /data/reddit.apk
+home-apps; pick Reddit; stub am 'echo "Error: Activity class does not exist."; exit 1'
+out=$(home-prompt --once); status=$?
+check "prompt: failed launch is reported" "could not open Reddit" "$out"
+check "prompt: failed launch is not fatal" 0 "$status"
+stub am 'echo "Error: Activity class does not exist."'
+check "prompt: failure with exit code 0 is reported" "could not open Reddit" "$(home-prompt --once)"
+
+setup; stub_labels; stub am 'echo "am $*" >> "$LOG"'; installed com.reddit/.Main /data/reddit.apk
+pick Reddit; home-prompt --once
+check "prompt: builds the list on first start" "$OPEN -n com.reddit/.Main" "$(grep ^am "$LOG")"
+
+stub fzf 'exit 130'; : > "$LOG"; home-prompt --once; status=$?
+check "prompt: escape opens nothing" "0 0" "$status $(calls am)"
+
+setup; stub_labels; installed com.google.cal/.Main /data/cal1.apk org.etar/.All /data/cal2.apk com.reddit/.M /data/reddit.apk
+home-apps; stub fzf 'cut -f1 > "$LOG"; exit 130'; home-prompt --once
+check "prompt: only shared labels show the package" \
+    "Calendar (com.google.cal)
+Calendar (org.etar)
+Reddit" "$(cat "$LOG")"
+
+setup; stub_labels; stub am 'exit 0'
+installed org.cam/.Cam /sys/camera.apk com.joe/.Main /data/joe.apk com.reddit/.M /data/reddit.apk
+home-apps
+for app in Reddit Reddit Joe; do pick "$app"; home-prompt --once; done
+stub fzf 'cut -f1 > "$LOG"; exit 130'; home-prompt --once
+check "prompt: most opened first, the rest by name" \
+    "Reddit
+Joe's \"App\" & Co
+camera" "$(cat "$LOG")"
+stub am 'echo "Error: gone"'; for _ in 1 2 3; do pick camera; home-prompt --once > /dev/null; done
+check "prompt: failed launches do not count" 0 "$(grep -c org.cam "$HOME_CACHE/opens")"
+stub am 'exit 0'; yes com.reddit/.M | head -n 300 > "$HOME_CACHE/opens"; pick Joe; home-prompt --once
+check "prompt: only the last 200 opens are kept" "200 com.joe/.Main" \
+    "$(wc -l < "$HOME_CACHE/opens") $(tail -n 1 "$HOME_CACHE/opens")"
+
+# --- home-refresh
+battery='{"percentage":82,"temperature":31.2,"status":"DISCHARGING"}'
+notes='[{"packageName":"com.whatsapp","tag":null,"title":"WhatsApp","content":"4 messages from 2 chats"},
+{"packageName":"com.whatsapp","tag":"a1","title":"Alice SECRET","content":"hello SECRET"},
+{"packageName":"com.whatsapp","tag":"b2","title":"Bob SECRET","content":"hey"},
+{"packageName":"com.android.dialer","tag":"MissedCall_1","title":"Missed call","content":"SECRET number"},
+{"packageName":"com.android.dialer","tag":"y","title":null,"content":"SECRET"},
+{"packageName":"com.discord","tag":"x","title":"Missed call","content":"not a phone call"}]'
+stub_sources() { # curl reply
+    stub termux-battery-status "echo '$battery'"
+    stub termux-notification-list "echo '$notes'"
+    stub curl "echo \"curl \$*\" >> \"\$LOG\"; printf '%s' '$1'"
+}
+unread_on() { mkdir -p "$HOME/.config/home"; : > "$HOME/.config/home/unread"; }
+city() { mkdir -p "$HOME/.config/home"; echo "$1" > "$HOME/.config/home/city"; }
+
+setup; stub_sources '+18°C Clear'; city 'New Delhi'; unread_on
+home-refresh
+check "refresh: weather is stored" "18°C Clear" "$(cat "$HOME_CACHE/weather")"
+check "refresh: city is url-encoded" 1 "$(grep -c 'wttr.in/New%20Delhi?' "$LOG")"
+check "refresh: counts skip the summary and other apps" "whatsapp=2 missed=1" "$(cat "$HOME_CACHE/counts")"
+check "refresh: no notification text on disk" "" "$(grep -rl SECRET "$HOME_CACHE" "$HOME")"
+home-refresh
+check "refresh: fresh weather is not fetched again" 1 "$(calls curl)"
+age() { touch -d "$1 minutes ago" "$HOME/.config/home/city" "$HOME_CACHE"/weather*; }
+age 31; stub curl 'echo "curl" >> "$LOG"; exit 6'; : > "$LOG"; home-refresh; home-refresh
+check "refresh: offline retries are spaced out" 1 "$(calls curl)"
+check "refresh: offline keeps the old weather" "18°C Clear" "$(cat "$HOME_CACHE/weather")"
+age 31; stub curl 'echo "<html>down</html>"'; home-refresh
+check "refresh: html reply is ignored" "18°C Clear" "$(cat "$HOME_CACHE/weather")"
+age 31; stub curl 'printf "1°%.0s" {1..80}'; home-refresh
+check "refresh: overlong reply is ignored" "18°C Clear" "$(cat "$HOME_CACHE/weather")"
+stub termux-battery-status 'exit 1'; home-refresh
+check "refresh: failed battery keeps the old value" 82 "$(jq .percentage "$HOME_CACHE/battery.json")"
+stub termux-notification-list 'echo "list" >> "$LOG"; echo oops'; home-refresh; home-refresh
+check "refresh: a failed notification read switches unread off" "1 off" "$(calls list) $(cat "$HOME_CACHE/counts")"
+
+setup; stub_sources '+18°C Clear'; home-refresh
+check "refresh: no city means no request" 0 "$(calls curl)"
+check "refresh: unread is opt-in" no "$([ -e "$HOME_CACHE/counts" ] && echo yes || echo no)"
+
+# --- home-info
+stub_system() {
+    stub df '[ "$1" = -Pk ] || { echo "df: Unknown option" >&2; exit 1; }
+printf "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 125000000 69335938 55664062 56%% /data\n"'
+    printf 'MemTotal: 8000000 kB\nMemAvailable: 3900000 kB\n' > "$CASE/meminfo"
+    export HOME_MEMINFO=$CASE/meminfo
+    for tool in curl termux-battery-status termux-notification-list; do
+        stub $tool 'echo "slow $0" >> "$LOG"'; done
+}
+setup; stub_system; mkdir -p "$HOME_CACHE"
+check "info: empty cache" \
+    "  battery    -
+  storage    71 of 128 GB
+  memory     4.2 of 8.2 GB" "$(home-info)"
+echo '18°C Clear' > "$HOME_CACHE/weather"; echo "$battery" > "$HOME_CACHE/battery.json"
+echo 'whatsapp=3 missed=1' > "$HOME_CACHE/counts"
+check "info: full block" \
+    "  weather    18°C Clear
+  battery    82%, 31°C, not charging
+  storage    71 of 128 GB
+  memory     4.2 of 8.2 GB
+  unread     whatsapp 3   missed calls 1" "$(home-info)"
+touch -d '4 hours ago' "$HOME_CACHE/weather"
+check "info: weather older than 3 hours is hidden" 0 "$(home-info | grep -c weather)"
+echo off > "$HOME_CACHE/counts"
+check "info: unread switched off says how to fix it" \
+    "  unread     off, see ~/.config/home/README" "$(home-info | tail -n 1)"
+check "info: never touches slow sources" 0 "$(calls slow)"
+
+# --- installed apps appear without restarting the prompt
+setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps
+stub curl 'echo "curl $*" >> "$LOG"'
+home-reload
+check "reload: unchanged list leaves the prompt alone" 0 "$(calls curl)"
+installed com.reddit/.M /data/reddit.apk com.joe/.Main /data/joe.apk; home-reload
+check "reload: a new app reloads the prompt" 1 "$(grep -c 'reload(home-prompt --rows)' "$LOG")"
+check "reload: --rows lists the new app" 1 "$(home-prompt --rows | grep -c '^Joe')"
+
+# --- home-session, against a real private tmux server
+setup; unset TMUX; export TMUX_TMPDIR=$CASE
+cp "$ROOT/tmux.conf" "$HOME/.tmux.conf"
+stub home-apps 'exit 0'; stub home-panel 'exec sleep 1000'; stub home-prompt 'exec sleep 1001'
+session() { home-session < /dev/null > /dev/null 2>&1; } # attaching fails without a tty
+panes() { tmux list-panes -t home:home -F '#{pane_index}#{pane_dead}#{pane_active} #{pane_start_command}' 2>&1 | tr '\n' ';'; }
+whole='100 home-panel;201 home-prompt;'
+session
+check "session: info on top, prompt focused" "$whole" "$(panes)"
+kill "$(tmux display -p -t home:home.2 '#{pane_pid}')"; sleep 2.5
+check "session: a killed prompt comes back" "$whole" "$(panes)"
+tmux select-pane -t home:home.1; sleep 0.5
+check "session: the info block cannot keep the focus" "$whole" "$(panes)"
+tmux copy-mode -t home:home.2; sleep 0.5
+check "session: the prompt cannot stay in scroll mode" 0 "$(tmux display -p -t home:home.2 '#{pane_in_mode}')"
+tmux new-window -d -t home: -n work 'exec sleep 1002'; tmux kill-pane -t home:home.2; session
+check "session: a half-built dashboard is rebuilt" "$whole" "$(panes)"
+check "session: rebuilding keeps other windows" 1 "$(tmux list-windows -t home -F '#W' | grep -c work)"
+tmux kill-window -t home:home; session
+check "session: a closed dashboard is rebuilt" "$whole" "$(panes)"
+tmux kill-server
+
+echo "$((count - fails))/$count passed"
+[ "$fails" -eq 0 ]

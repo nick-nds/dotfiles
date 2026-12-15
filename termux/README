@@ -1,0 +1,13 @@
+Termux home screen
+
+On the phone:
+  echo 'New Delhi' > ~/.config/home/city   weather for a city; delete the file to hide it
+  touch ~/.config/home/unread              unread counts; first allow Termux:API under
+                                           Settings > Notifications > Notification read,
+                                           reply and control
+  ctrl-t                                   new zsh window; exit returns to the dashboard
+  C-a 1                                    back to the dashboard
+
+On the PC:
+  ./test/run    run the script tests
+  ./deploy      copy everything to the phone (type `sshd` in Termux first)

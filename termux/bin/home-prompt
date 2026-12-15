@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Fuzzy-pick an app and open it, forever. --once stops after one round,
+# --rows only prints the list (home-reload uses it to update a running prompt).
+set -uo pipefail
+cache=${HOME_CACHE:-$HOME/.cache/home}
+list=$cache/apps.tsv
+opens=$cache/opens
+
+open_app() { # label component
+    local reply
+    # The same intent a launcher sends, so a running app is resumed, not stacked.
+    # am can report an error and still exit 0.
+    if ! reply=$(am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+        -f 0x10200000 -n "$2" 2>&1) || grep -q '^Error' <<< "$reply"; then
+        echo "could not open $1"
+        return 1
+    fi
+    record_open "$2"
+}
+
+record_open() { # component; keeping only recent opens lets the order follow habits
+    local recent
+    recent=$(tail -n 199 "$opens" 2>/dev/null)
+    printf '%s\n' ${recent:+"$recent"} "$1" > "$opens.new" && mv "$opens.new" "$opens"
+}
+
+rows() { # most opened first, then by name; shared labels get their package added
+    touch "$opens"
+    awk -F '\t' -v OFS='\t' '
+        pass == 1 { count[$1]++; next }
+        pass == 2 { seen[$1]++; next }
+        { key = count[$2] + 0
+          if (seen[$1] > 1) { split($2, part, "/"); $1 = $1 " (" part[1] ")" }
+          print key, $0 }' pass=1 "$opens" pass=2 "$list" pass=3 "$list" |
+        sort -s -t $'\t' -k1,1nr | cut -f2-
+}
+
+[ -s "$list" ] || home-apps
+if [ "${1:-}" = --rows ]; then rows; exit; fi
+
+while true; do
+    choice=$(rows | fzf --delimiter '\t' --with-nth 1 --nth 1 --layout reverse \
+        --tiebreak index --no-info --no-separator --no-scrollbar --gutter ' ' --prompt '❯ ' --pointer '>' \
+        --color "${HOME_FZF_COLORS:-dark}" \
+        --listen "$cache/prompt.sock" \
+        --bind 'ctrl-t:execute-silent(tmux new-window zsh)')
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        IFS=$'\t' read -r label component _ <<< "$choice"
+        open_app "$label" "$component" || [ "${1:-}" = --once ] || sleep 2
+    fi
+    [ "${1:-}" = --once ] && exit 0
+    # 1 = no match, 130 = escape; anything else would spin, so slow it down
+    case $status in 0 | 1 | 130) ;; *) sleep 2 ;; esac
+done
