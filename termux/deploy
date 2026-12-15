@@ -3,14 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 adb forward tcp:8022 tcp:8022 > /dev/null
-tar -c bin | ssh termux 'mkdir -p ~/.config/home && tar -x -C ~ && chmod +x ~/bin/*'
+tar -c bin commands | ssh termux 'mkdir -p ~/.config/home ~/.termux/tasker && tar -x -C ~ && chmod +x ~/bin/* ~/commands/*'
 for pair in tmux.conf:.tmux.conf zshrc:.zshrc \
     termux.properties:.termux/termux.properties \
     colors.properties:.termux/colors.properties \
-    README:.config/home/README; do
+    README:.config/home/README travel-apps:.config/home/travel-apps \
+    tasker/home:.termux/tasker/home; do
     if [ -f "${pair%%:*}" ]; then
         # shellcheck disable=SC2029 # the target name is meant to expand here
         ssh termux "cat > ~/${pair#*:}" < "${pair%%:*}"
     fi
 done
-ssh termux 'termux-reload-settings'
+ssh termux 'chmod 700 ~/.termux/tasker ~/.termux/tasker/home; termux-reload-settings'

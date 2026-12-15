@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Toggle travel mode. "travel arrived" (home Wi-Fi) only ever ends it.
+set -uo pipefail
+mode=${HOME_CACHE:-$HOME/.cache/home}/mode
+if [ -e "$mode" ]; then want=off; else want=on; fi
+if [ "${1:-}" = arrived ] && [ "$want" = on ]; then exit 0; fi
+
+am broadcast -a "local.termuxhome.TRAVEL_${want^^}" -p net.dinglisch.android.taskerm > /dev/null 2>&1
+
+# Tasker changes the settings, then calls home-mode, which writes the mode file
+for _ in {1..25}; do
+    if [ -e "$mode" ]; then now=on; else now=off; fi
+    if [ "$now" = "$want" ]; then echo "travel mode $now"; exit 0; fi
+    sleep 0.2
+done
+echo "Tasker did not answer"
+exit 1

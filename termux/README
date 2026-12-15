@@ -8,6 +8,9 @@ On the phone:
   touch ~/.config/home/unread              unread counts; first allow Termux:API under
                                            Settings > Notifications > Notification read,
                                            reply and control
+  travel                                   travel mode on/off: battery saver, location and
+                                           the apps in ~/.config/home/travel-apps on top;
+                                           ends by itself on the home wifi
   ctrl-t                                   new zsh window; exit returns to the dashboard
   C-a 1                                    back to the dashboard
 
@@ -15,3 +18,13 @@ On the PC:
   ./test/run    run the script tests
   ./deploy      copy everything to the phone (type `sshd` in Termux first)
   ./bridge/build home.apk && adb install -r home.apk    update the bridge app
+
+Your own commands: put an executable script in commands/ and deploy. It appears in the
+app list under its file name.
+
+Travel mode needs Tasker and the Termux:Tasker add-on (F-Droid):
+  ./tasker/build "<home wifi name>" > travel.prj.xml    then import it as a project
+  Tasker needs: Modify system settings, location (all the time), and over adb
+    adb shell pm grant net.dinglisch.android.taskerm android.permission.WRITE_SECURE_SETTINGS
+    adb shell pm grant net.dinglisch.android.taskerm com.termux.permission.RUN_COMMAND
+  Importing also needs All files access, which can be turned off again afterwards.

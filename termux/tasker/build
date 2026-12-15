@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Write the Tasker project for travel mode: ./build "<home wifi name>" > travel.prj.xml
+
+Tasker only flips settings and passes messages; decisions live in ~/commands/travel.
+The wifi name is an argument so that it stays out of the repository.
+"""
+import sys
+from xml.sax.saxutils import escape
+
+
+def setting(table, name, value):  # "Custom Setting" action
+    return (235, f'<Int sr="arg0" val="{table}"/><Str sr="arg1" ve="3">{name}</Str>'
+                 f'<Str sr="arg2" ve="3">{value}</Str><Int sr="arg3" val="0"/><Str sr="arg4" ve="3"/>')
+
+
+def termux(argument):  # Termux:Tasker plugin action, runs ~/.termux/tasker/home
+    values = [
+        ("com.termux.execute.arguments", "java.lang.String", argument),
+        ("com.termux.tasker.extra.EXECUTABLE", "java.lang.String", "home"),
+        ("com.termux.tasker.extra.TERMINAL", "java.lang.Boolean", "false"),
+        ("com.termux.tasker.extra.VERSION_CODE", "java.lang.Integer", "1002"),
+        ("com.termux.tasker.extra.WAIT_FOR_RESULT", "java.lang.Boolean", "true"),
+        ("com.termux.tasker.extra.WORKDIR", "java.lang.String", ""),
+        ("com.twofortyfouram.locale.intent.extra.BLURB", "java.lang.String", f"home {argument}"),
+        ("net.dinglisch.android.tasker.subbundled", "java.lang.Boolean", "true"),
+    ]
+    vals = "".join(f"<{k}>{v}</{k}><{k}-type>{t}</{k}-type>" for k, t, v in values)
+    return (1256900802, f'<Bundle sr="arg0"><Vals sr="val">{vals}</Vals></Bundle>'
+                        '<Str sr="arg1" ve="3">com.termux.tasker</Str>'
+                        '<Str sr="arg2" ve="3">com.termux.tasker.EditConfigurationActivity</Str>'
+                        '<Int sr="arg3" val="10"/>')
+
+
+def intent(action):  # "Intent Received" event
+    return (f'<Event sr="con0" ve="2"><code>599</code><pri>0</pri><Str sr="arg0" ve="3">{action}</Str>'
+            '<Int sr="arg1" val="0"/><Int sr="arg2" val="0"/><Str sr="arg3" ve="3"/><Str sr="arg4" ve="3"/></Event>')
+
+
+def wifi(name):  # "Wifi Connected" state
+    return (f'<State sr="con0" ve="2"><code>160</code><Str sr="arg0" ve="3">{escape(name)}</Str>'
+            '<Str sr="arg1" ve="3"/><Str sr="arg2" ve="3"/><Int sr="arg3" val="2"/></State>')
+
+
+GLOBAL, SECURE = 0, 1
+LOCATION_HIGH_ACCURACY = 3
+
+
+def project(home_wifi):
+    parts = [
+        ("Travel on", intent("local.termuxhome.TRAVEL_ON"),
+         [setting(GLOBAL, "low_power", 1), setting(SECURE, "location_mode", LOCATION_HIGH_ACCURACY), termux("travel")]),
+        ("Travel off", intent("local.termuxhome.TRAVEL_OFF"),
+         [setting(GLOBAL, "low_power", 0), termux("off")]),
+        ("Home wifi", wifi(home_wifi), [termux("arrived")]),
+    ]
+    profiles = tasks = ""
+    for i, (name, context, actions) in enumerate(parts):
+        profiles += (f'<Profile sr="prof{i + 1}" ve="2"><cdate>0</cdate><edate>0</edate><id>{i + 1}</id>'
+                     f"<mid0>{i + 11}</mid0><nme>{name}</nme>{context}</Profile>\n")
+        body = "".join(f'<Action sr="act{n}" ve="7"><code>{code}</code>{args}</Action>'
+                       for n, (code, args) in enumerate(actions))
+        tasks += (f'<Task sr="task{i + 11}"><cdate>0</cdate><edate>0</edate><id>{i + 11}</id>'
+                  f"<nme>{name}</nme><pri>100</pri>{body}</Task>\n")
+    return (f'<TaskerData sr="" dvi="1" tv="6.7.9">\n{profiles}<Project sr="proj0" ve="2"><cdate>0</cdate>'
+            f"<name>Termux</name><pids>1,2,3</pids><tids>11,12,13</tids></Project>\n{tasks}</TaskerData>")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or not sys.argv[1]:
+        sys.exit(__doc__)
+    print(project(sys.argv[1]))

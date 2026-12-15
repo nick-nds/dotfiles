@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Set the dashboard mode: home-mode travel|off. Tasker calls this once the phone's
+# settings have actually changed, so what the dashboard shows is true.
+set -uo pipefail
+cache=${HOME_CACHE:-$HOME/.cache/home}
+case ${1:-} in
+    travel) echo travel > "$cache/mode" ;;
+    off) [ ! -e "$cache/mode" ] || rm "$cache/mode" ;;
+    *) echo "unknown mode: ${1:-}" >&2; exit 1 ;;
+esac
+curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
+    -d 'reload(home-prompt --rows)' 2>/dev/null
+tmux respawn-pane -k -t home:home.1 2>/dev/null # redraw now, not in 30 s
+exit 0

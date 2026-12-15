@@ -5,9 +5,17 @@ set -uo pipefail
 cache=${HOME_CACHE:-$HOME/.cache/home}
 list=$cache/apps.tsv
 opens=$cache/opens
+once=
+if [ "${1:-}" = --once ]; then once=1; fi
 
 open_app() { # label component
     local reply
+    if [ "${2:0:1}" = '!' ]; then
+        record_open "$2"
+        "$HOME/commands/${2:1}"
+        [ "$once" ] || sleep 1.5 # long enough to read its answer
+        return 0
+    fi
     # The same intent a launcher sends, so a running app is resumed, not stacked.
     # am can report an error and still exit 0.
     if ! reply=$(am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
@@ -24,15 +32,30 @@ record_open() { # component; keeping only recent opens lets the order follow hab
     printf '%s\n' ${recent:+"$recent"} "$1" > "$opens.new" && mv "$opens.new" "$opens"
 }
 
-rows() { # most opened first, then by name; shared labels get their package added
+# Order: travel apps while travelling, then most opened, then by name. Commands are
+# files in ~/commands, marked with "!". Shared labels get their package
+# added, or the activity when one app has several entries.
+rows() {
+    local first=/dev/null command
+    if [ "$(cat "$cache/mode" 2>/dev/null)" = travel ]; then first=$HOME/.config/home/travel-apps; fi
     touch "$opens"
+    {
+        cat "$list"
+        for command in "$HOME"/commands/*; do
+            [ -x "$command" ] && printf '%s\t!%s\t\n' "${command##*/}" "${command##*/}"
+        done
+    } > "$cache/rows"
     awk -F '\t' -v OFS='\t' '
-        pass == 1 { count[$1]++; next }
-        pass == 2 { seen[$1]++; next }
-        { key = count[$2] + 0
-          if (seen[$1] > 1) { split($2, part, "/"); $1 = $1 " (" part[1] ")" }
-          print key, $0 }' pass=1 "$opens" pass=2 "$list" pass=3 "$list" |
-        sort -s -t $'\t' -k1,1nr | cut -f2-
+        pass == 1 { rank[$1] = FNR; next }
+        pass == 2 { count[$1]++; next }
+        pass == 3 { split($2, part, "/"); seen[$1]++; same[$1, part[1]]++; next }
+        { split($2, part, "/")
+          place = part[1] in rank ? rank[part[1]] : 9999
+          if (same[$1, part[1]] > 1) { sub(/.*\./, "", part[2]); $1 = $1 " (" part[2] ")" }
+          else if (seen[$1] > 1) $1 = $1 " (" part[1] ")"
+          print place, count[$2] + 0, $0
+        }' pass=1 "$first" pass=2 "$opens" pass=3 "$cache/rows" pass=4 "$cache/rows" |
+        sort -s -t $'\t' -k1,1n -k2,2nr | cut -f3-
 }
 
 [ -s "$list" ] || home-apps
@@ -47,9 +70,9 @@ while true; do
     status=$?
     if [ "$status" -eq 0 ]; then
         IFS=$'\t' read -r label component _ <<< "$choice"
-        open_app "$label" "$component" || [ "${1:-}" = --once ] || sleep 2
+        open_app "$label" "$component" || [ "$once" ] || sleep 2
     fi
-    [ "${1:-}" = --once ] && exit 0
+    [ "$once" ] && exit 0
     # 1 = no match, 130 = escape; anything else would spin, so slow it down
     case $status in 0 | 1 | 130) ;; *) sleep 2 ;; esac
 done

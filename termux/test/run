@@ -108,6 +108,11 @@ check "prompt: only shared labels show the package" \
 Calendar (org.etar)
 Reddit" "$(cat "$LOG")"
 
+setup; stub_labels; installed com.reddit/.Main /data/reddit.apk com.reddit/a.b.Second /data/reddit.apk
+home-apps
+check "prompt: two entries of one app show their activity" "Reddit (Main);Reddit (Second);" \
+    "$(home-prompt --rows | cut -f1 | sort | tr '\n' ';')"
+
 setup; stub_labels; stub am 'exit 0'
 installed org.cam/.Cam /sys/camera.apk com.joe/.Main /data/joe.apk com.reddit/.M /data/reddit.apk
 home-apps
@@ -192,6 +197,55 @@ echo off > "$HOME_CACHE/counts"
 check "info: unread switched off says how to fix it" \
     "  unread     off, see ~/.config/home/README" "$(home-info | tail -n 1)"
 check "info: never touches slow sources" 0 "$(calls slow)"
+
+# --- commands and travel mode
+travel_setup() {
+    setup; stub_labels; mkdir -p "$HOME/commands" "$HOME/.config/home"
+    stub am 'echo "am $*" >> "$LOG"'; stub tmux 'exit 0'; stub curl 'exit 0'; stub sleep 'exit 0'
+    installed org.cam/.Cam /sys/camera.apk com.joe/.Main /data/joe.apk com.reddit/.M /data/reddit.apk
+    home-apps; yes com.reddit/.M | head -n 5 > "$HOME_CACHE/opens"
+    cp "$ROOT/commands/travel" "$HOME/commands/"
+    printf 'com.joe\norg.cam\ncom.notinstalled\n' > "$HOME/.config/home/travel-apps"
+}
+labels() { home-prompt --rows | cut -f1 | tr '\n' ';'; }
+
+travel_setup
+check "commands: listed after the apps" "Reddit;camera;Joe's \"App\" & Co;travel;" "$(labels)"
+printf '#!/bin/sh\necho ran >> "$LOG"\n' > "$HOME/commands/hello"; chmod +x "$HOME/commands/hello"
+pick hello; home-prompt --once
+check "commands: picking one runs it" "1 0" "$(calls ran) $(calls am)"
+
+travel_setup; home-mode travel
+check "mode: travel apps come first, in their own order" "Joe's \"App\" & Co;camera;Reddit;travel;" "$(labels)"
+check "mode: shown in the info block" "  mode       travel" "$(home-info | grep mode)"
+home-mode off
+check "mode: off restores the usual order" "Reddit;camera;Joe's \"App\" & Co;travel;" "$(labels)"
+check "mode: off hides the row" 0 "$(home-info | grep -c mode)"
+home-mode 'x;y' 2>/dev/null; status=$?
+check "mode: unknown modes are refused" "1 no" "$status $([ -e "$HOME_CACHE/mode" ] && echo yes || echo no)"
+
+# Tasker answers a broadcast by running home-mode
+tasker_answers() { stub am 'echo "am $*" >> "$LOG"
+case "$*" in *TRAVEL_ON*) home-mode travel ;; *TRAVEL_OFF*) home-mode off ;; esac'; }
+travel_setup; tasker_answers; out=$("$HOME/commands/travel")
+check "travel: turns on through Tasker" "travel mode on" "$out"
+out=$("$HOME/commands/travel")
+check "travel: typing it again turns it off" "travel mode off" "$out"
+travel_setup; out=$("$HOME/commands/travel"); status=$?
+check "travel: silence from Tasker is reported" "1 Tasker did not answer" "$status $out"
+travel_setup; tasker_answers; "$HOME/commands/travel" arrived
+check "travel: home wifi does nothing when not travelling" 0 "$(calls am)"
+home-mode travel; "$HOME/commands/travel" arrived > /dev/null
+check "travel: home wifi ends travel mode" "1 no" "$(grep -c TRAVEL_OFF "$LOG") $([ -e "$HOME_CACHE/mode" ] && echo yes || echo no)"
+
+# Called by Tasker there is no /usr/bin/env, so nothing may rely on a script's first
+# line. Scripts without the executable bit fail the same way here.
+travel_setup; mkdir -p "$HOME/bin"; cat "$ROOT/bin/home-mode" > "$HOME/bin/home-mode"
+cat "$ROOT/commands/travel" > "$HOME/commands/travel"; chmod -x "$HOME/commands/travel"
+PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" travel
+check "tasker: sets travel mode" travel "$(cat "$HOME_CACHE/mode" 2>/dev/null)"
+PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" arrived > /dev/null
+check "tasker: passes on reaching home wifi" 1 "$(grep -c TRAVEL_OFF "$LOG")"
 
 # --- installed apps appear without restarting the prompt
 setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps

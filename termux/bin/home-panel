@@ -10,6 +10,8 @@ while true; do
     if [ $((round++ % 2)) -eq 0 ]; then home-refresh & fi
     home-reload > /dev/null 2>&1 &
     block=$(HOME_COLOR=1 home-info)
+    rows=$(($(wc -l <<< "$block") + 2))
+    tmux set-option -g @info_rows "$rows" \; resize-pane -t home:home.1 -y "$rows"
     # overwrite in place: clearing the whole pane first would flicker
     printf '\e[H\e[K\n%s\e[J' "${block//$'\n'/$'\e[K\n'}"
     # the first redraw comes early so fresh values show soon after start

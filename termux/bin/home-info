@@ -9,6 +9,7 @@ row() { printf '  %s%-10s%s %s\n' "$dim" "$1" "$reset" "${2:--}"; }
 
 # after 3 hours offline, no weather is better than wrong weather
 [ -n "$(find "$cache/weather" -size +0 -mmin -180 2>/dev/null)" ] && row weather "$(cat "$cache/weather")"
+if [ -s "$cache/mode" ]; then row mode "$(cat "$cache/mode")"; fi
 row battery "$(jq -r '
     {CHARGING: "charging", FULL: "full"}[.status] as $state |
     "\(.percentage)%, \(.temperature | floor)°C, \($state // "not charging")"
