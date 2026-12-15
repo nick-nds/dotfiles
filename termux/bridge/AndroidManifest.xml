@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="local.termuxhome">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Reaches only ~/.termux/tasker, through the Termux:Tasker add-on -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <queries>
+        <package android:name="com.termux.tasker" />
+    </queries>
     <application android:label="Termux Home" android:allowBackup="false">
         <activity
             android:name=".HomeActivity"

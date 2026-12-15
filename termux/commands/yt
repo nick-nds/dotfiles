@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Search YouTube: yt <anything>
+# Needs text
+home-open app.revanced.android.youtube 'https://www.youtube.com/results?search_query=' "$1"

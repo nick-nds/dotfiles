@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Open a WhatsApp chat: wa <name> [message]. You tap send yourself.
+# Needs text
+set -uo pipefail
+found=$(home-lookup wa "$1")
+case $? in
+    0) ;;
+    130) exit 0 ;; # escaped when asked which number
+    *) echo "no WhatsApp contact called $1"; exit 1 ;;
+esac
+IFS=$'\t' read -r number message <<< "$found"
+home-open com.whatsapp "https://wa.me/${number#+}${message:+?text=}" "$message"

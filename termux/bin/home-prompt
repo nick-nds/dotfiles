@@ -11,9 +11,13 @@ if [ "${1:-}" = --once ]; then once=1; fi
 open_app() { # label component
     local reply
     if [ "${2:0:1}" = '!' ]; then
-        record_open "$2"
-        "$HOME/commands/${2:1}"
-        [ "$once" ] || sleep 1.5 # long enough to read its answer
+        local name text answer
+        read -r name text <<< "${2:1}"
+        answer=$("$HOME/commands/$name" ${text:+"$text"})
+        if [ "$answer" ]; then
+            echo "$answer"
+            [ "$once" ] || sleep 1.5 # long enough to read it
+        fi
         return 0
     fi
     # The same intent a launcher sends, so a running app is resumed, not stacked.
@@ -24,6 +28,32 @@ open_app() { # label component
         return 1
     fi
     record_open "$2"
+}
+
+needs_text() { # command name
+    grep -qs '^# Needs text' "$HOME/commands/$1"
+}
+
+# What Enter means, as label<TAB>component: the selected row, unless a command line
+# was typed ("yt lofi") and the row is only an accidental fuzzy match for it.
+choose() { # typed-text row
+    local verb text label component typed
+    IFS=$'\t' read -r label component _ <<< "$2"
+    read -r verb text <<< "$1"
+    if [ "$text" ] && [[ $verb != */* ]] && needs_text "$verb"; then
+        typed="$verb $text"$'\t'"!$verb $text"
+        case "$verb ${component%% *}" in
+            'wa !wa' | 'wa !call' | 'call !wa' | 'call !call')
+                # a full name followed by a message cannot be what the row stands for
+                if [ "$verb" != wa ] ||
+                    [ -z "$(home-lookup --all wa "$text" | head -n 1 | cut -f2)" ]; then typed=; fi ;;
+        esac
+        if [ "$typed" ]; then echo "$typed"; return; fi
+    fi
+    if [ "$component" ]; then
+        [ "${component:0:1}" != '!' ] || record_open "$component" # typed text is never stored
+        printf '%s\t%s\n' "$label" "$component"
+    fi
 }
 
 record_open() { # component; keeping only recent opens lets the order follow habits
@@ -42,8 +72,12 @@ rows() {
     {
         cat "$list"
         for command in "$HOME"/commands/*; do
-            [ -x "$command" ] && printf '%s\t!%s\t\n' "${command##*/}" "${command##*/}"
+            if [ -x "$command" ] && ! needs_text "${command##*/}"; then
+                printf '%s\t!%s\t\n' "${command##*/}" "${command##*/}"
+            fi
         done
+        awk -F '\t' -v OFS='\t' '{ row = $1 " " $2; print row, "!" row, "" }' \
+            "$cache/contacts.tsv" 2>/dev/null
     } > "$cache/rows"
     awk -F '\t' -v OFS='\t' '
         pass == 1 { rank[$1] = FNR; next }
@@ -63,13 +97,17 @@ if [ "${1:-}" = --rows ]; then rows; exit; fi
 
 while true; do
     choice=$(rows | fzf --delimiter '\t' --with-nth 1 --nth 1 --layout reverse \
-        --tiebreak index --no-info --no-separator --no-scrollbar --gutter ' ' --prompt '❯ ' --pointer '>' \
+        --print-query --tiebreak index --no-info --no-separator --no-scrollbar --gutter ' ' --prompt '❯ ' --pointer '>' \
         --color "${HOME_FZF_COLORS:-dark}" \
         --listen "$cache/prompt.sock" \
-        --bind 'ctrl-t:execute-silent(tmux new-window zsh)')
+        --bind 'ctrl-t:execute-silent(tmux new-window zsh)'
+        exit "${PIPESTATUS[1]}") # a quick Enter can end fzf before rows is done
     status=$?
-    if [ "$status" -eq 0 ]; then
-        IFS=$'\t' read -r label component _ <<< "$choice"
+    { IFS= read -r typed; IFS= read -r row; } <<< "$choice"$'\n'
+    chosen=
+    if [ "$status" -le 1 ]; then chosen=$(choose "$typed" "$row"); fi # 1 = no row matched
+    if [ "$chosen" ]; then
+        IFS=$'\t' read -r label component <<< "$chosen"
         open_app "$label" "$component" || [ "$once" ] || sleep 2
     fi
     [ "$once" ] && exit 0

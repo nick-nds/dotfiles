@@ -79,7 +79,8 @@ check "apps: failed query keeps the old list" Reddit "$(cut -f1 "$HOME_CACHE/app
 # --- home-prompt
 # what a launcher sends, so Android resumes a running app instead of stacking a copy
 OPEN='am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000'
-pick() { stub fzf "grep -F -- '$1'"; }
+pick() { enter '' "$1"; } # tap or select a row without typing
+enter() { stub fzf "echo '$1'; [ -n '$2' ] && grep -F -m 1 -- '$2'"; } # typed text, row under the cursor
 
 setup; stub_labels; stub am 'echo "am $*" >> "$LOG"'
 installed com.google.cal/.Main /data/cal1.apk org.etar/.All /data/cal2.apk
@@ -246,6 +247,109 @@ PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" travel
 check "tasker: sets travel mode" travel "$(cat "$HOME_CACHE/mode" 2>/dev/null)"
 PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" arrived > /dev/null
 check "tasker: passes on reaching home wifi" 1 "$(grep -c TRAVEL_OFF "$LOG")"
+
+# --- quick commands
+people="phone${T}098765 43210${T}Mom
+phone${T}+919876543210${T}Mom
+wa${T}919876543210@s.whatsapp.net${T}Mom
+phone${T}+420 601 123 456${T}Momin Cook
+wa${T}420601123456@s.whatsapp.net${T}Momin Cook
+phone${T}9000000001${T}Asha Rao
+phone${T}9000000002${T}Asha Rao
+phone${T}9000000003${T}Asha Rao
+wa${T}919000000001@s.whatsapp.net${T}Asha Rao
+wa${T}919000000002@s.whatsapp.net${T}Asha Rao
+phone${T}9000000004${T}Asha Rao Papa
+phone${T}9000000005${T}Ravi
+phone${T}9000000006${T}Ravi
+wa${T}919000000006@s.whatsapp.net${T}Ravi
+wa${T}12345@lid${T}Ravi
+phone${T}1800 123${T}Bank
+phone${T}9000000007${T}"
+quick_setup() {
+    setup; stub_labels; mkdir -p "$HOME/.config/home"
+    cp -r "$ROOT/commands" "$HOME/"
+    stub am 'printf "am" >> "$LOG"; printf " [%s]" "$@" >> "$LOG"; echo >> "$LOG"'
+    stub sleep 'exit 0'; stub curl 'exit 0'
+    installed com.reddit/.M /data/reddit.apk; home-apps
+    home-contacts <<< "$people"
+}
+sent() { tail -n 1 "$LOG"; }
+WA='am [start] [-a] [android.intent.action.VIEW] [-p] [com.whatsapp] [-d]'
+
+quick_setup
+check "contacts: every number kept, +91 by default, repeats merged" \
+    "wa${T}Asha Rao 0001${T}+919000000001${T}Asha Rao
+call${T}Asha Rao 0001${T}+919000000001${T}Asha Rao
+wa${T}Asha Rao 0002${T}+919000000002${T}Asha Rao
+call${T}Asha Rao 0002${T}+919000000002${T}Asha Rao
+call${T}Asha Rao 0003${T}+919000000003${T}Asha Rao
+call${T}Asha Rao Papa${T}+919000000004${T}Asha Rao Papa
+call${T}Bank${T}1800123${T}Bank
+wa${T}Mom${T}+919876543210${T}Mom
+call${T}Mom${T}+919876543210${T}Mom
+wa${T}Momin Cook${T}+420601123456${T}Momin Cook
+call${T}Momin Cook${T}+420601123456${T}Momin Cook
+wa${T}Ravi${T}+919000000006${T}Ravi
+call${T}Ravi 0005${T}+919000000005${T}Ravi
+call${T}Ravi 0006${T}+919000000006${T}Ravi" "$(cat "$HOME_CACHE/contacts.tsv")"
+check "contacts: the copy is private" 600 "$(stat -c %a "$HOME_CACHE/contacts.tsv")"
+home-contacts < /dev/null; home-contacts <<< 'oops'
+check "contacts: an empty or broken list keeps the old one" 14 "$(wc -l < "$HOME_CACHE/contacts.tsv")"
+stub curl 'echo reloaded >> "$LOG"'; : > "$LOG"; home-contacts <<< "$people"
+check "contacts: the same list does not disturb the prompt" 0 "$(wc -l < "$LOG")"
+mkdir -p "$HOME/bin"; cp "$ROOT"/bin/* "$HOME/bin/"
+PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" contacts <<< "phone${T}9000000009${T}New"
+check "contacts: a list from the bridge app replaces it and updates the prompt" "call${T}New 1" \
+    "$(cut -f1,2 "$HOME_CACHE/contacts.tsv") $(wc -l < "$LOG")"
+stub curl 'exit 0'; home-contacts <<< "$people"
+check "rows: people are listed" "wa Mom;call Mom;" \
+    "$(home-prompt --rows | cut -f1 | grep ' Mom$' | tr '\n' ';')"
+check "rows: short numbers cannot be messaged" "call Bank" "$(home-prompt --rows | cut -f1 | grep Bank)"
+
+enter 'mo' 'wa Mom'; home-prompt --once
+check "wa: a row opens that chat" "$WA [https://wa.me/919876543210]" "$(sent)"
+home-prompt --once; check "rows: people used most rise to the top" "wa Mom" "$(home-prompt --rows | head -n 1 | cut -f1)"
+enter 'wa mom running late & 100%?' ''; home-prompt --once
+check "wa: the rest is the message, encoded" \
+    "$WA [https://wa.me/919876543210?text=running%20late%20%26%20100%25%3F]" "$(sent)"
+enter 'wa mom ok' 'wa Momin Cook'; home-prompt --once
+check "wa: an exact name with a message beats a fuzzy row" "$WA [https://wa.me/919876543210?text=ok]" "$(sent)"
+enter 'wa momi' 'wa Momin Cook'; home-prompt --once
+check "wa: a partly typed name uses the selected row" "$WA [https://wa.me/420601123456]" "$(sent)"
+enter 'wa momin cook hi there' ''; home-prompt --once
+check "wa: the longest matching name wins" "$WA [https://wa.me/420601123456?text=hi%20there]" "$(sent)"
+: > "$LOG"; enter 'wa nobody hi' ''; out=$(home-prompt --once)
+check "wa: an unknown name opens nothing" "no WhatsApp contact called nobody hi 0" "$out $(calls am)"
+
+stub fzf 'case "$*" in *--print-query*) echo "wa asha rao hi there" ;; *) tee "$CASE/asked" | grep 0002 ;; esac'; export CASE
+home-prompt --once
+check "wa: a name with several numbers asks which, keeping the message" \
+    "$WA [https://wa.me/919000000002?text=hi%20there]" "$(sent)"
+check "wa: the question shows both numbers" "2" "$(wc -l < "$CASE/asked")"
+: > "$LOG"; stub fzf 'case "$*" in *--print-query*) echo "wa asha rao hi" ;; *) exit 130 ;; esac'
+check "call: the question includes numbers that are not on WhatsApp" "3" \
+    "$(home-lookup --all call 'asha rao' | wc -l)"
+check "wa: one WhatsApp number among several needs no question" "+919000000006${T}hi" "$(home-lookup wa 'ravi hi')"
+check "wa: the last digits also work there" "+919000000006${T}hi" "$(home-lookup wa 'ravi 0006 hi')"
+check "wa: a longer name without WhatsApp never falls back to a shorter one" 1 \
+    "$(home-lookup wa 'asha rao papa hi' > /dev/null; echo $?)"
+check "wa: escaping the question opens nothing" " 0" "$(home-prompt --once) $(calls am)"
+enter 'wa asha rao 0001 hi' ''; home-prompt --once
+check "wa: the last digits pick a number directly" "$WA [https://wa.me/919000000001?text=hi]" "$(sent)"
+enter 'call mom' 'call Mom'; home-prompt --once
+check "call: only fills in the dialer" "am [start] [-a] [android.intent.action.DIAL] [-d] [tel:+919876543210]" "$(sent)"
+enter 'yt lofi mix' ''; home-prompt --once
+check "yt: searches" "[https://www.youtube.com/results?search_query=lofi%20mix]" "$(sent | grep -o '[^ ]*$')"
+enter 'r momin' 'wa Momin Cook'; home-prompt --once
+check "r: typed text beats an unrelated person" "[https://www.reddit.com/r/momin]" "$(sent | grep -o '[^ ]*$')"
+: > "$LOG"; enter 'r ../etc' ''; home-prompt --once > /dev/null
+check "r: bad names are refused" 0 "$(calls am)"
+for i in {1..20000}; do printf 'call\tFiller %s\t+91%s\tFiller %s\n' "$i" "$i" "$i"; done >> "$HOME_CACHE/contacts.tsv"
+stub fzf 'echo "yt early"'; home-prompt --once
+check "prompt: Enter before the list has loaded still counts" "search_query=early]" "$(sent | grep -o 'search_query=.*')"
+enter 'red' 'Reddit'; home-prompt --once
+check "apps still open" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
 
 # --- installed apps appear without restarting the prompt
 setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps

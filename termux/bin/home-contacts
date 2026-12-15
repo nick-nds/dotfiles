@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Store the contacts that the bridge app sends on stdin as phone|wa<TAB>number<TAB>name.
+# The cache holds command<TAB>label<TAB>number<TAB>name: every number under "call", those
+# on WhatsApp also under "wa". Labels get the last digits where a name has several numbers.
+set -uo pipefail
+umask 077
+cache=${HOME_CACHE:-$HOME/.cache/home}
+
+jq -Rrn '
+    def normal: gsub("[^0-9+]"; "")
+        | if startswith("00") then "+" + .[2:]
+          elif test("^0?[6-9][0-9]{9}$") then "+91" + .[-10:] # local Indian mobile
+          else . end;
+    [inputs | split("\t") | select(length == 3 and .[2] != "")
+        | {name: .[2]} +
+          if .[0] == "phone" then {command: "call", number: (.[1] | normal)}
+          elif .[1] | endswith("@s.whatsapp.net") then {command: "wa", number: "+\(.[1] | split("@")[0])"}
+          else empty end
+        | select(.number != "")]
+    | unique | group_by([.command, .name]) | .[]
+    | length as $numbers | .[]
+    | [.command, .name + (if $numbers > 1 then " " + .number[-4:] else "" end), .number, .name]
+    | join("\t")' | sort -t $'\t' -k2,2f -k1,1r > "$cache/contacts.new"
+
+if [ ! -s "$cache/contacts.new" ] || cmp -s "$cache/contacts.new" "$cache/contacts.tsv"; then
+    rm "$cache/contacts.new"
+    exit 0
+fi
+mv "$cache/contacts.new" "$cache/contacts.tsv"
+curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
+    -d 'reload(home-prompt --rows)' 2>/dev/null
+exit 0

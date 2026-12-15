@@ -58,6 +58,7 @@ public class HomeActivity extends Activity {
         } else {
             show("com.termux", "com.termux.app.TermuxActivity");
         }
+        Contacts.sync(getApplicationContext());
     }
 
     private void show(String appPackage, String activity) {

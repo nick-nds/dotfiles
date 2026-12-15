@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Open a subreddit: r <name>
+# Needs text
+if [[ ! $1 =~ ^[A-Za-z0-9_]+$ ]]; then echo "not a subreddit name: $1"; exit 1; fi
+home-open com.reddit.frontpage "https://www.reddit.com/r/$1"

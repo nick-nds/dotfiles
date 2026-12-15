@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Fill in the dialer: call <name>. You tap call yourself.
+# Needs text
+set -uo pipefail
+found=$(home-lookup call "$1")
+case $? in
+    0) ;;
+    130) exit 0 ;; # escaped when asked which number
+    *) echo "no contact called $1"; exit 1 ;;
+esac
+am start -a android.intent.action.DIAL -d "tel:${found%%$'\t'*}" > /dev/null

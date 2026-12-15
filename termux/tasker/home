@@ -1,10 +1,12 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# The only script Tasker runs: home travel|off|arrived
+# The only script other apps run: home travel|off|arrived from Tasker, and
+# home contacts from the bridge app, with the list on stdin
 # Scripts are started through bash because /usr/bin/env, their first line, does not
 # exist on Android and Termux only papers over that in its own sessions.
 export PATH=$HOME/bin:$PATH
 case ${1:-} in
     travel | off) bash "$HOME/bin/home-mode" "$1" ;;
     arrived) bash "$HOME/commands/travel" arrived ;;
+    contacts) bash "$HOME/bin/home-contacts" ;;
     *) exit 1 ;;
 esac

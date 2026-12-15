@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# home-lookup wa|call "<name and more text>" prints number<TAB>more text for a contact.
+# The longest name that the text starts with wins; case does not matter. If that name
+# has several numbers it asks which one; with --all it lists them instead.
+set -uo pipefail
+all=
+if [ "$1" = --all ]; then all=1; shift; fi
+
+# Names are matched among all contacts, so that text for "Asha Papa", who is not on
+# WhatsApp, can never end up as the message "papa" to "Asha".
+matches=$(text=$2 awk -F '\t' -v command="$1" '
+    function try(name) {
+        size = length(name)
+        if (size < best || substr(lower, 1, size) != tolower(name) ||
+            substr(text, size + 1, 1) !~ /^ ?$/) return 0
+        if (size > best) { best = size; count = 0 }
+        return 1
+    }
+    BEGIN { text = ENVIRON["text"]; lower = tolower(text) }
+    (try($4 " " substr($3, length($3) - 3)) || try($4)) && $1 == command {
+        found[++count] = $3 "\t" substr(text, best + 2) "\t" $2
+    }
+    END { for (i = 1; i <= count; i++) print found[i] }
+    ' "${HOME_CACHE:-$HOME/.cache/home}/contacts.tsv" 2>/dev/null)
+
+[ "$matches" ] || exit 1
+if [ ! "$all" ] && [[ $matches == *$'\n'* ]]; then
+    matches=$(fzf --delimiter '\t' --with-nth '{3}  {1}' --layout reverse --no-info \
+        --prompt 'which? ' --color "${HOME_FZF_COLORS:-dark}" <<< "$matches") || exit 130
+fi
+cut -f1,2 <<< "$matches"
