@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The icon buttons under the app list, set in ~/.config/home/buttons.
-# --draw prints them for fzf's footer; --at <line> <column> prints what was tapped
+# The row of icon buttons under the input, set in ~/.config/home/buttons. More than fit
+# make pages, and the last place turns them. HOME_PAGE is the page, counted from 0.
+# --draw prints them for fzf's header; --at <line> <column> prints what was tapped
 # the way fzf prints a choice: the typed text, then the list row.
-# shellcheck disable=SC2017 # whole rows are meant to round down
+# shellcheck disable=SC2017 # whole columns are meant to round down
 set -uo pipefail
 file=$HOME/.config/home/buttons
-per_row=8
-height=4 # three lines and a gap
+per_row=9
 cache=${HOME_CACHE:-$HOME/.cache/home}
 text_width() { wc -L <<< "$1"; }
 
@@ -35,6 +35,11 @@ power_look() { # sets icon and colour
 }
 
 icons=() icon_lines=() colours=() commands=()
+add_button() { # icon colour command
+    local icon=$1 large icon_line=2
+    if large=$(large_icon "$icon"); then icon=$large icon_line=3; fi # it hangs upwards
+    icons+=("$icon") icon_lines+=("$icon_line") colours+=("$2") commands+=("$3")
+}
 while read -r icon rest; do
     case $icon in '' | '#'*) continue ;; esac
     colour='#d5c4a1'
@@ -42,33 +47,36 @@ while read -r icon rest; do
         colour=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}
     fi
     if [ "$rest" = power ]; then power_look; fi
-    icon_line=2
-    if large=$(large_icon "$icon"); then icon=$large icon_line=3; fi # it hangs upwards
-    icons+=("$icon") icon_lines+=("$icon_line") colours+=("$colour") commands+=("$rest")
+    add_button "$icon" "$colour" "$rest"
 done < <(cat "$file" 2>/dev/null)
-count=${#icons[@]}
-columns=$((count < per_row ? count : per_row))
-total=$((${FZF_COLUMNS:-$(tput cols)} - 2)) # fzf indents by 2
+count=${#icons[@]} first=0 last=${#icons[@]}
+if ((count > per_row)); then
+    shown=$((per_row - 1))
+    first=$((${HOME_PAGE:-0} % ((count + shown - 1) / shown) * shown))
+    last=$((first + shown < count ? first + shown : count))
+    icons=("${icons[@]:first:last-first}") icon_lines=("${icon_lines[@]:first:last-first}")
+    colours=("${colours[@]:first:last-first}") commands=("${commands[@]:first:last-first}")
+    add_button $'\U000f0142' '#928374' @page
+    count=${#icons[@]}
+fi
+total=$((${FZF_COLUMNS:-$(tput cols)} - 6)) # what fzf leaves between the box edges
+width=$((count ? total / count : 0)) margin=$((count ? (total % count + 1) / 2 : 0))
 
 draw() {
-    local first i line width colour left right
-    for ((first = 0; first < count; first += per_row)); do
-        if [ "$first" -gt 0 ]; then echo; fi
-        for line in 1 2 3; do
-            for ((i = first; i < first + per_row && i < count; i++)); do
-                # spread what does not divide evenly, so that the row fills the width
-                width=$(((i - first + 1) * total / columns - (i - first) * total / columns))
-                left=$((width - 1)) right=0 colour=${colours[i]}
-                if [ "$line" -eq "${icon_lines[i]}" ]; then
-                    left=$(((width - 1 - $(text_width "${icons[i]}")) / 2))
-                    right=$((width - 1 - left - $(text_width "${icons[i]}")))
-                fi
-                printf "\e[38;2;%d;%d;%dm%*s%s%*s\e[0m " \
-                    "0x${colour:1:2}" "0x${colour:3:2}" "0x${colour:5:2}" \
-                    "$left" '' "$([ "$line" -ne "${icon_lines[i]}" ] || echo "${icons[i]}")" "$right" ''
-            done
-            echo
+    local i line colour left right
+    for line in 1 2 3; do
+        printf '%*s' "$margin" ''
+        for ((i = 0; i < count; i++)); do
+            left=$((width - 1)) right=0 colour=${colours[i]}
+            if [ "$line" -eq "${icon_lines[i]}" ]; then
+                left=$(((width - 1 - $(text_width "${icons[i]}")) / 2))
+                right=$((width - 1 - left - $(text_width "${icons[i]}")))
+            fi
+            printf "\e[38;2;%d;%d;%dm%*s%s%*s\e[0m " \
+                "0x${colour:1:2}" "0x${colour:3:2}" "0x${colour:5:2}" \
+                "$left" '' "$([ "$line" -ne "${icon_lines[i]}" ] || echo "${icons[i]}")" "$right" ''
         done
+        echo
     done
 }
 
@@ -76,19 +84,19 @@ case $1 in
     --draw)
         rows=0
         if [ "$count" -gt 0 ] && [ "${FZF_LINES:-$(tput lines)}" -ge 16 ]; then
-            rows=$(((count + per_row - 1) / per_row * height - 1))
+            rows=3
             draw
         fi
         tmux set-option -g @button_rows "$rows" 2>/dev/null ;; # for taps, see tmux.conf
     --at)
-        [ $(($2 % height)) -ne 0 ] || exit 0
-        column=$((($3 * columns - 1) / total))
-        index=$((($2 - 1) / height * per_row + column))
-        [ "$column" -lt "$columns" ] && [ "$index" -lt "$count" ] || exit 0
+        [ "$count" -gt 0 ] || exit 0
+        index=$((($3 - 1 - margin) / width))
+        if [ "$index" -ge "$count" ]; then index=$((count - 1)); fi
         command=${commands[index]}
+        if [ "$command" = @page ]; then printf '\nmore\t@page\n'; exit; fi
         printf '%s\n' "$command"
-        home-prompt --rows | command=$command awk -F '\t' '
+        command=$command awk -F '\t' '
             BEGIN { command = ENVIRON["command"] }
             !found && tolower($1) == tolower(command) { print; found = 1 }
-            END { if (!found) print command "\t$ " command "\t" }' ;;
+            END { if (!found) print command "\t$ " command "\t" }' "$cache/list" ;;
 esac

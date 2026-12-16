@@ -3,6 +3,11 @@ Termux home screen
 If the launcher is stuck: press Home three times quickly for the default launcher.
 Three more presses bring Termux back.
 
+The log fills the screen until you type; then the matching apps and commands take its
+place. Swipe to scroll it, tap a line for the whole error, to run it again or to copy it.
+It never holds what you typed after a command, such as a message. Only the phone has it:
+~/.cache/home/log, the last 500 lines or so. Delete the file to clear it.
+
 On the phone:
   echo 'New Delhi' > ~/.config/home/city   weather for a city; delete the file to hide it
   touch ~/.config/home/unread              unread counts; first allow Termux:API under
@@ -24,8 +29,9 @@ On the phone:
                                            The button: green awake, blue asleep, grey unknown
   info <app>                               Android's App info page
   uninstall <app>                          Android's uninstall question
-  buttons                                  edit the icon buttons under the list:
-                                           ~/.config/home/buttons, on the phone only
+  buttons                                  edit the icon buttons:
+                                           ~/.config/home/buttons, on the phone only.
+                                           With more than nine, an arrow turns the page
   Tab                                      complete: wa mo<Tab> becomes wa Mom
   ctrl-t                                   new zsh window; exit returns to the dashboard
   C-b 1                                    back to the dashboard
@@ -36,8 +42,15 @@ On the PC:
   ./bridge/build home.apk && adb install -r home.apk    update the bridge app
 
 Your own commands: put an executable script in commands/ and deploy. It appears in the
-app list under its file name. With a "# Needs text" line it is run by typing its name
-and some text instead.
+matches under its file name, runs in the background, and its last line of output becomes
+the result in the log. These lines in the script change that:
+  # Needs text     it is run by typing its name and some text. Its output is not logged,
+                   since it may hold that text; say something with: home-log report
+  # Needs screen   it may ask something on the screen, so it runs in front
+The second line of the script, "# What it does: name <argument>", is the hint in the input.
+home-log add step <name> <text> logs a step along the way.
+A shell command on a button runs in the background too. One that needs the screen gets a
+window of its own: tmux new-window htop
 
 Travel mode needs Tasker and the Termux:Tasker add-on (F-Droid):
   ./tasker/build "<home wifi name>" > travel.prj.xml    then import it as a project

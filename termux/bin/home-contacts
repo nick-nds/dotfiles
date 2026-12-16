@@ -27,6 +27,4 @@ if [ ! -s "$cache/contacts.new" ] || cmp -s "$cache/contacts.new" "$cache/contac
     exit 0
 fi
 mv "$cache/contacts.new" "$cache/contacts.tsv"
-curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
-    -d 'reload(home-prompt --rows)' 2>/dev/null
-exit 0
+bash "$(dirname "${BASH_SOURCE[0]}")/home-redraw" list

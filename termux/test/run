@@ -15,7 +15,8 @@ stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS
 setup() { # fresh cache, stubs and call log for each case
     CASE=$(mktemp -d "$WORK/case.XXXX"); STUBS=$CASE/stubs; export LOG=$CASE/log
     export HOME_CACHE=$CASE/cache HOME=$CASE/home
-    mkdir -p "$STUBS" "$HOME"; : > "$LOG"
+    export TMPDIR=$CASE/tmp
+    mkdir -p "$STUBS" "$HOME" "$TMPDIR"; : > "$LOG"
     PATH=$STUBS:$ROOT/bin:$ORIGINAL_PATH
 }
 calls() { grep -c "^$1" "$LOG"; }
@@ -76,11 +77,117 @@ home-apps; stub cmd 'echo "SecurityException" >&2; exit 1'
 home-apps 2>/dev/null
 check "apps: failed query keeps the old list" Reddit "$(cut -f1 "$HOME_CACHE/apps.tsv")"
 
+# --- home-log
+colourless() { sed 's/\x1b\[[0-9;]*m//g'; }
+log_rows() { home-log rows | colourless | cut -f1 | sed -E 's/^[0-9:]{8} //; s/ +$//'; } # without the time
+log_setup() { setup; stub curl 'exit 0'; stub tmux 'exit 0'; export FZF_COLUMNS=65; }
+log_setup
+home-log add ok Camera opened
+home-log add fail weather 'curl 28, no answer' $'curl: (28) 100%\tof\n\e[31mred\e[m \\n C:\\new'
+check "log: newest first, then the day" "● weather     curl 28, no answer
+● Camera      opened
+── today $(printf '─%.0s' {1..50})" "$(log_rows)"
+check "log: a line fills the width" 59 "$(home-log add step a b; HOME_LOG_START=$((${EPOCHREALTIME/./} - 900000)) home-log add ok power x; home-log rows | colourless | head -n 1 | cut -f1 | wc -m | awk '{ print $1 - 1 }')"
+id=$(home-log rows | cut -f2 | tail -n 3 | head -n 1); id=${id#@}
+check "log: odd characters survive, colours do not" $'curl: (28) 100% of\nred \\n C:\\new' "$(home-log get "$id" 9)"
+check "log: the file is private" 600 "$(stat -c %a "$HOME_CACHE/log")"
+check "log: failures of today are in the title" " log ─ 1 failed " "$(home-log title | colourless | sed -E 's/─+/─/')"
+check "log: the title fits the box" 61 "$(home-log title | colourless | tr -d '\n' | wc -m)"
+sed -i -E 's/\t[A-Z][a-z]+ [0-9]+ [A-Z][a-z]+ /\tMon 01 Jan /' "$HOME_CACHE/log"
+check "log: older failures are not, and zero is not shown" " log " "$(home-log title | colourless)"
+check "log: older days get their date" "── Mon 01 Jan" "$(log_rows | tail -n 1 | grep -o '^── Mon 01 Jan')"
+check "log: a line's details" "curl 28, no answer|curl: (28) 100% of|red \\n C:\\new||copy|close" \
+    "$(home-log show "$id" | colourless | tac | cut -f1 | paste -sd'|')"
+check "log: only actions react to a tap" "@close|@copy $id||||" "$(home-log show "$id" | cut -f2 | paste -sd'|')"
+check "log: the details carry its name" " weather " "$(home-log title "$id" | colourless | grep -o '^ weather ')"
+check "log: a line that is gone can still be closed" "@close" "$(home-log show 1-1 | cut -f2)"
+
+log_setup
+for _ in 1 2 3; do home-log add ok Maps opened; done; home-log add ok Camera opened
+home-log add fail Maps 'could not open'; home-log add fail Maps 'could not open'
+check "log: repeats become one line, failures stay apart" "● Maps        could not open|● Maps        could not open|● Camera      opened|● Maps        opened, 3 times" \
+    "$(log_rows | grep -v today | paste -sd'|')"
+home-log add ok 'a very long contact name' "$(printf 'long %.0s' {1..30})"
+check "log: long texts are cut, not wrapped" "● a very lon… long long long long long lon…" "$(log_rows | head -n 1)"
+
+home-log add ok "$(printf 'n%.0s' {1..80})" x; id=$(home-log rows | head -n 1 | cut -f2)
+check "log: a long name does not break the box" yes "$([ "$(home-log title "${id#@}" | colourless | wc -L)" -le 61 ] && echo yes)"
+
+# a run counts as alive while its home-run process exists
+log_setup
+bash -c 'exec -a home-run sleep 60' & runner=$!
+until grep -qsa home-run "/proc/$runner/cmdline"; do sleep 0.02; done
+HOME_LOG_START=${EPOCHREALTIME/./} HOME_LOG_ID=5-$runner HOME_LOG_COMPONENT='!power' home-log add run power
+home-log add step power 'signal sent'
+check "log: what is running stays at the bottom" "● power       running|● power       signal sent" "$(log_rows | grep -v today | paste -sd'|')"
+HOME_LOG_ID=6-$runner HOME_LOG_COMPONENT='!power' home-log add run power
+check "log: the same command cannot run twice" "1 1" "$? $(grep -c '!power' "$HOME_CACHE/log")"
+HOME_LOG_ID=7-$runner HOME_LOG_COMPONENT='!pc' home-log add run pc
+check "log: another one can" 0 $?
+kill "$runner"; wait "$runner" 2>/dev/null
+check "log: a killed command is shown as stopped" "● pc          stopped|● power       signal sent|● power       stopped" "$(log_rows | grep -v today | paste -sd'|')"
+HOME_LOG_ID=8-$$ HOME_LOG_COMPONENT='!power' home-log add run power
+check "log: and can be started again" 0 $?
+HOME_LOG_ID=8-$$ HOME_LOG_COMPONENT='!power' home-log add ok power 'the PC is awake'
+check "log: the result replaces the running line" 1 "$(home-log rows | grep -c '@8-')"
+
+log_setup; mkdir -p "$HOME_CACHE"
+for i in {1..590}; do printf '%s-1\tMon 01 Jan 10:00:00\tok\told\tx\t\t\t\t\n' "$i"; done > "$HOME_CACHE/log"
+for i in {1..20}; do home-log add step "new$i" & done; wait
+check "log: it is shortened, and parallel lines are all kept" "20 yes" \
+    "$(grep -c new "$HOME_CACHE/log") $([ "$(wc -l < "$HOME_CACHE/log")" -le 520 ] && echo yes)"
+unset FZF_COLUMNS
+
+# --- home-run
+logged() { tail -n 1 "$HOME_CACHE/log" | cut -f "${1:-3-5}" | tr '\t' '|'; } # state|name|text of the last line
+run_setup() { log_setup; mkdir -p "$HOME/commands"; stub am 'echo "am $*" >> "$LOG"'; }
+command_file() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$HOME/commands/$1"; chmod +x "$HOME/commands/$1"; }
+run_setup
+home-run Reddit com.reddit/.M
+check "run: an app is resumed and logged" \
+    "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.reddit/.M ok|Reddit|opened" \
+    "$(grep ^am "$LOG") $(logged)"
+check "run: it can be run again from the log" com.reddit/.M "$(logged 8)"
+stub am 'echo "Error: Activity class does not exist."'; home-run Reddit com.reddit/.M
+check "run: a failed app keeps the reason" "fail|Reddit|could not open Error: Activity class does not exist." "$(logged) $(logged 9)"
+check "run: failed opens do not count" 1 "$(wc -l < "$HOME_CACHE/opens")"
+command_file good 'echo "looking around" >&2; echo "all good"'; home-run good '!good'
+check "run: a command's last words are its result" 'ok|good|all good 0 !good looking around\nall good' "$(logged) $(logged 7) $(logged 8) $(logged 9)"
+check "run: its running line is replaced" 1 "$(home-log rows | colourless | grep -c good)"
+command_file bad 'echo "curl: (6) no host"; exit 6'; home-run bad '!bad'
+check "run: a failure has its exit status" "fail|bad|curl: (6) no host 6" "$(logged) $(logged 7)"
+command_file quiet ''; home-run quiet '!quiet'
+check "run: silence is done" "ok|quiet|done" "$(logged)"
+home-run 'echo' '$ echo  torch   $((1 + 1))'
+check "run: a shell command from a button" 'ok|echo|torch 2 $ echo  torch   $((1 + 1))' "$(logged) $(logged 8)"
+home-run x '$ nonsense-command'
+check "run: its mistakes are shown" "fail 127 1" "$(logged 3) $(logged 7) $(logged 5 | grep -c 'not found')"
+command_file slow 'echo started >> "$LOG"; sleep 1'
+home-run slow '!slow' & sleep 0.5; home-run slow '!slow'; wait
+check "run: a second tap does not start it twice" 1 "$(calls started)"
+command_file leaky $'# Needs text\necho "cannot send $1"; echo "$1" >&2; exit 3'; home-run 'leaky SECRET' '!leaky SECRET words'
+check "run: typed text is in no file, whatever the command prints" "fail|leaky|failed 3 " "$(logged) $(logged 7) $(grep -rl SECRET "$HOME_CACHE" "$TMPDIR")"
+rm "$HOME/commands/leaky"; home-run 'leaky SECRET' '!leaky SECRET words'
+check "run: not even when the command has just vanished" "fail|leaky|failed " "$(logged) $(grep -rl SECRET "$HOME_CACHE" "$TMPDIR")"
+started=$SECONDS; home-run x '$ sleep 4 & echo hi'
+check "run: something left in the background does not hold it up" "ok|sleep|hi yes" "$(logged) $([ $((SECONDS - started)) -lt 3 ] && echo yes)"
+command_file wordy 'for i in {1..500}; do echo "line $i of noise"; done; echo REAL ERROR; echo bye; exit 1'; home-run wordy '!wordy'
+check "run: a long error keeps its end" "1 bye" "$(logged 9 | grep -c 'REAL ERROR') $(logged 5)"
+long="\$ true $(printf 'x%.0s' {1..2500})"; home-run x "$long"
+check "run: a long shell command is kept whole for running it again" "$long" "$(logged 8)"
+: > "$HOME_CACHE/opens"; for _ in {1..30}; do home-prompt --opened a/.B & done; wait
+check "run: opens at the same moment all count" 30 "$(wc -l < "$HOME_CACHE/opens")"
+command_file asks $'# Needs screen\necho "which one?"'
+check "run: a command that asks keeps the screen" "which one? ok|asks|done" "$(home-run asks '!asks') $(logged)"
+unset FZF_COLUMNS
+
 # --- home-prompt
 # what a launcher sends, so Android resumes a running app instead of stacking a copy
 OPEN='am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000'
-pick() { enter '' "$1"; } # tap or select a row without typing
-enter() { stub fzf "echo '$1'; [ -n '$2' ] && grep -F -m 1 -- '$2'"; } # typed text, row under the cursor
+pick() { enter "$1" "$1"; } # type enough to select a row
+enter() { # typed text, row under the cursor
+    stub fzf "case \"\$*\" in *--filter*) exit 1 ;; esac; echo '$1'; [ -n '$2' ] && grep -F -m 1 -- '$2' '$HOME_CACHE/list'"
+}
 
 setup; stub_labels; stub am 'echo "am $*" >> "$LOG"'
 installed com.google.cal/.Main /data/cal1.apk org.etar/.All /data/cal2.apk
@@ -89,11 +196,12 @@ check "prompt: same label opens its own component" "$OPEN -n org.etar/.All" "$(g
 
 setup; stub_labels; installed com.reddit/.Main /data/reddit.apk
 home-apps; pick Reddit; stub am 'echo "Error: Activity class does not exist."; exit 1'
-out=$(home-prompt --once); status=$?
-check "prompt: failed launch is reported" "could not open Reddit" "$out"
+home-prompt --once; status=$?
+check "prompt: failed launch is logged" "fail|Reddit|could not open" "$(logged)"
 check "prompt: failed launch is not fatal" 0 "$status"
 stub am 'echo "Error: Activity class does not exist."'
-check "prompt: failure with exit code 0 is reported" "could not open Reddit" "$(home-prompt --once)"
+home-prompt --once
+check "prompt: failure with exit code 0 is logged" "fail|Reddit|could not open" "$(logged)"
 
 setup; stub_labels; stub am 'echo "am $*" >> "$LOG"'; installed com.reddit/.Main /data/reddit.apk
 pick Reddit; home-prompt --once
@@ -103,11 +211,11 @@ stub fzf 'exit 130'; : > "$LOG"; home-prompt --once; status=$?
 check "prompt: escape opens nothing" "0 0" "$status $(calls am)"
 
 setup; stub_labels; installed com.google.cal/.Main /data/cal1.apk org.etar/.All /data/cal2.apk com.reddit/.M /data/reddit.apk
-home-apps; stub fzf 'cut -f1 > "$LOG"; exit 130'; home-prompt --once
+home-apps
 check "prompt: only shared labels show the package" \
     "Calendar (com.google.cal)
 Calendar (org.etar)
-Reddit" "$(cat "$LOG")"
+Reddit" "$(home-prompt --rows | cut -f1)"
 
 setup; stub_labels; installed com.reddit/.Main /data/reddit.apk com.reddit/a.b.Second /data/reddit.apk
 home-apps
@@ -118,11 +226,10 @@ setup; stub_labels; stub am 'exit 0'
 installed org.cam/.Cam /sys/camera.apk com.joe/.Main /data/joe.apk com.reddit/.M /data/reddit.apk
 home-apps
 for app in Reddit Reddit Joe; do pick "$app"; home-prompt --once; done
-stub fzf 'cut -f1 > "$LOG"; exit 130'; home-prompt --once
 check "prompt: most opened first, the rest by name" \
     "Reddit
 Joe's \"App\" & Co
-camera" "$(cat "$LOG")"
+camera" "$(home-prompt --rows | cut -f1)"
 stub am 'echo "Error: gone"'; for _ in 1 2 3; do pick camera; home-prompt --once > /dev/null; done
 check "prompt: failed launches do not count" 0 "$(grep -c org.cam "$HOME_CACHE/opens")"
 stub am 'exit 0'; yes com.reddit/.M | head -n 300 > "$HOME_CACHE/opens"; pick Joe; home-prompt --once
@@ -154,8 +261,8 @@ check "refresh: no notification text on disk" "" "$(grep -rl SECRET "$HOME_CACHE
 home-refresh
 check "refresh: fresh weather is not fetched again" 1 "$(calls curl)"
 age() { touch -d "$1 minutes ago" "$HOME/.config/home/city" "$HOME_CACHE"/weather*; }
-age 31; stub curl 'echo "curl" >> "$LOG"; exit 6'; : > "$LOG"; home-refresh; home-refresh
-check "refresh: offline retries are spaced out" 1 "$(calls curl)"
+age 31; stub curl 'echo "curl $*" >> "$LOG"; exit 6'; : > "$LOG"; home-refresh; home-refresh
+check "refresh: offline retries are spaced out" 1 "$(grep -c wttr.in "$LOG")"
 check "refresh: offline keeps the old weather" "18°C Clear" "$(cat "$HOME_CACHE/weather")"
 age 31; stub curl 'echo "<html>down</html>"'; home-refresh
 check "refresh: html reply is ignored" "18°C Clear" "$(cat "$HOME_CACHE/weather")"
@@ -171,6 +278,7 @@ check "refresh: no city means no request" 0 "$(calls curl)"
 check "refresh: unread is opt-in" no "$([ -e "$HOME_CACHE/counts" ] && echo yes || echo no)"
 
 # --- home-info
+pi_set_up() { mkdir -p "$HOME/.ssh"; echo 'Host pi-power' > "$HOME/.ssh/config"; }
 stub_system() {
     stub df '[ "$1" = -Pk ] || { echo "df: Unknown option" >&2; exit 1; }
 printf "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 125000000 69335938 55664062 56%% /data\n"'
@@ -180,23 +288,47 @@ printf "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 125000
         stub $tool 'echo "slow $0" >> "$LOG"'; done
 }
 setup; stub_system; mkdir -p "$HOME_CACHE"
-check "info: empty cache" \
-    "  battery    -
-  storage    71 of 128 GB
-  memory     4.2 of 8.2 GB" "$(home-info)"
+export COLUMNS=65
+box() { home-info | sed -n "$1p"; }
+check "info: empty cache, no PC set up" \
+"╭─ system ──────────────────────────────────────────────────────╮
+│ battery   ──────────────  -                                   │
+│ memory    ━━━━━━━───────  4.2 of 8.2 GB                       │
+│ storage   ━━━━━━━━──────  71 of 128 GB                        │
+╰───────────────────────────────────────────────────────────────╯" "$(home-info)"
 echo '18°C Clear' > "$HOME_CACHE/weather"; echo "$battery" > "$HOME_CACHE/battery.json"
-echo 'whatsapp=3 missed=1' > "$HOME_CACHE/counts"
-check "info: full block" \
-    "  weather    18°C Clear
-  battery    82%, 31°C, not charging
-  storage    71 of 128 GB
-  memory     4.2 of 8.2 GB
-  unread     whatsapp 3   missed calls 1" "$(home-info)"
+echo 'whatsapp=3 missed=1' > "$HOME_CACHE/counts"; echo awake > "$HOME_CACHE/pc"; pi_set_up
+check "info: full box" \
+"╭─ system ───────────────────────────────────────── 18°C Clear ─╮
+│ battery   ━━━━━━━━━━━───  82%  31°C                pc ● awake │
+│ memory    ━━━━━━━───────  4.2 of 8.2 GB           pi ● online │
+│ storage   ━━━━━━━━──────  71 of 128 GB      3 chats  1 missed │
+╰───────────────────────────────────────────────────────────────╯" "$(home-info)"
+check "info: every line fills the width" "65 48" "$(home-info | wc -L) $(COLUMNS=48 home-info | wc -L)"
+yellow() { HOME_COLOR=1 home-info | grep -oP '\e\[38;2;250;189;47m\K[^\e]+' | paste -sd'|'; }
+echo travel > "$HOME_CACHE/mode"; echo '18°C Moderate or heavy rain in area with thunder' > "$HOME_CACHE/weather"
+check "info: long weather is cut" 65 "$(home-info | wc -L)"
+rm "$HOME_CACHE/mode"; echo '18°C Clear' > "$HOME_CACHE/weather"
+check "info: yellow only for what is unread" "3 chats  1 missed" "$(yellow)"
+echo 'whatsapp=0 missed=0' > "$HOME_CACHE/counts"
+check "info: nothing unread is not shown" 0 "$(home-info | grep -cE 'chats|missed')"
+check "info: then nothing is yellow" "" "$(yellow)"
+echo 'whatsapp=0 missed=1' > "$HOME_CACHE/counts"; check "info: only what there is" "1 missed" "$(yellow)"
+echo 'whatsapp=0 missed=0' > "$HOME_CACHE/counts"
+echo '{"percentage":20,"temperature":31.2,"status":"DISCHARGING"}' > "$HOME_CACHE/battery.json"
+check "info: a low battery is yellow" "━━━|20%" "$(yellow)"
+echo '{"percentage":20,"temperature":31.2,"status":"CHARGING"}' > "$HOME_CACHE/battery.json"
+check "info: not while it charges" " 20%  31°C  charging" "$(yellow)$(box 2 | grep -o ' 20%.*charging')"
+stub df 'printf "F\n/dev/x 100000000 90000000 1 90%% /data\n"'
+check "info: a nearly full storage is yellow" "━━━━━━━━━━━━━|92 of 102 GB" "$(yellow)"
+echo asleep > "$HOME_CACHE/pc"; check "info: a sleeping PC" "pc ● asleep pi ● online" "$(home-info | grep -oE 'p[ci] ● [a-z]+' | xargs)"
+echo unknown > "$HOME_CACHE/pc"; check "info: no answer from the Pi" "pc ● unknown pi ● offline" "$(home-info | grep -oE 'p[ci] ● [a-z]+' | xargs)"
+echo awake > "$HOME_CACHE/pc"; touch -d '6 minutes ago' "$HOME_CACHE/pc"
+check "info: an old answer is not shown as true" "pc ● unknown pi ● unknown" "$(home-info | grep -oE 'p[ci] ● [a-z]+' | xargs)"
 touch -d '4 hours ago' "$HOME_CACHE/weather"
-check "info: weather older than 3 hours is hidden" 0 "$(home-info | grep -c weather)"
+check "info: weather older than 3 hours is hidden" 0 "$(home-info | grep -c Clear)"
 echo off > "$HOME_CACHE/counts"
-check "info: unread switched off says how to fix it" \
-    "  unread     off, see ~/.config/home/README" "$(home-info | tail -n 1)"
+check "info: unread switched off is said" 1 "$(box 4 | grep -c 'unread off')"
 check "info: never touches slow sources" 0 "$(calls slow)"
 
 # --- commands and travel mode
@@ -218,10 +350,10 @@ check "commands: picking one runs it" "1 0" "$(calls ran) $(calls am)"
 
 travel_setup; home-mode travel
 check "mode: travel apps come first, in their own order" "Joe's \"App\" & Co;camera;Reddit;travel;" "$(labels)"
-check "mode: shown in the info block" "  mode       travel" "$(home-info | grep mode)"
+check "mode: shown in the info box" 1 "$(home-info | head -n 1 | grep -c ' travel ─╮')"
 home-mode off
 check "mode: off restores the usual order" "Reddit;camera;Joe's \"App\" & Co;travel;" "$(labels)"
-check "mode: off hides the row" 0 "$(home-info | grep -c mode)"
+check "mode: off hides it" 0 "$(home-info | grep -c travel)"
 home-mode 'x;y' 2>/dev/null; status=$?
 check "mode: unknown modes are refused" "1 no" "$status $([ -e "$HOME_CACHE/mode" ] && echo yes || echo no)"
 
@@ -323,7 +455,7 @@ check "wa: a partly typed name uses the selected row" "$WA [https://wa.me/420601
 enter 'wa momin cook hi there' ''; home-prompt --once
 check "wa: the longest matching name wins" "$WA [https://wa.me/420601123456?text=hi%20there]" "$(sent)"
 : > "$LOG"; enter 'wa nobody hi' ''; out=$(home-prompt --once)
-check "wa: an unknown name opens nothing" "no WhatsApp contact called nobody hi 0" "$out $(calls am)"
+check "wa: an unknown name opens nothing" "no WhatsApp contact with that name 0" "$out $(calls am)"
 
 stub fzf 'case "$*" in *--print-query*) echo "wa asha rao hi there" ;; *) tee "$CASE/asked" | grep 0002 ;; esac'; export CASE
 home-prompt --once
@@ -337,7 +469,7 @@ check "wa: one WhatsApp number among several needs no question" "+919000000006${
 check "wa: the last digits also work there" "+919000000006${T}hi" "$(home-lookup wa 'ravi 0006 hi')"
 check "wa: a longer name without WhatsApp never falls back to a shorter one" 1 \
     "$(home-lookup wa 'asha rao papa hi' > /dev/null; echo $?)"
-check "wa: escaping the question opens nothing" " 0" "$(home-prompt --once) $(calls am)"
+check "wa: escaping the question opens nothing" "cancelled 0 ok|wa|cancelled" "$(home-prompt --once) $(calls am) $(logged)"
 enter 'wa asha rao 0001 hi' ''; home-prompt --once
 check "wa: the last digits pick a number directly" "$WA [https://wa.me/919000000001?text=hi]" "$(sent)"
 to() { home-lookup wa "$1" | tr '\t' '|'; }
@@ -356,6 +488,9 @@ enter 'wa 9876500000 on my way' ''; home-prompt --once
 check "wa number: opens that chat with the message" "$WA [https://wa.me/919876500000?text=on%20my%20way]" "$(sent)"
 enter 'call mom' 'call Mom'; home-prompt --once
 check "call: only fills in the dialer" "am [start] [-a] [android.intent.action.DIAL] [-d] [tel:+919876543210]" "$(sent)"
+stub am 'echo "Error: no dialer"'; home-run 'call mom' '!call mom' > /dev/null
+check "call: a refusal is not success" "fail|call Mom|could not open the dialer" "$(logged)"
+stub am 'printf "am" >> "$LOG"; printf " [%s]" "$@" >> "$LOG"; echo >> "$LOG"'
 enter 'yt lofi mix' ''; home-prompt --once
 check "yt: searches" "[https://www.youtube.com/results?search_query=lofi%20mix]" "$(sent | grep -o '[^ ]*$')"
 enter 'r momin' 'wa Momin Cook'; home-prompt --once
@@ -363,10 +498,70 @@ check "r: typed text beats an unrelated person" "[https://www.reddit.com/r/momin
 : > "$LOG"; enter 'r ../etc' ''; home-prompt --once > /dev/null
 check "r: bad names are refused" 0 "$(calls am)"
 for i in {1..20000}; do printf 'call\tFiller %s\t+91%s\tFiller %s\n' "$i" "$i" "$i"; done >> "$HOME_CACHE/contacts.tsv"
-stub fzf 'echo "yt early"'; home-prompt --once
+stub fzf 'case "$*" in *--filter*) exit 1 ;; esac; echo "yt early"'; home-prompt --once
 check "prompt: Enter before the list has loaded still counts" "search_query=early]" "$(sent | grep -o 'search_query=.*')"
 enter 'red' 'Reddit'; home-prompt --once
 check "apps still open" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
+
+# --- home-prompt: the log at rest, matches while typing
+export FZF_COLUMNS=65
+quick_setup; home-redraw list
+does() { home-prompt --update "$1" | colourless; }
+log_list='transform-list-label(home-log title)+reload-sync(home-log rows)+change-input-label: run '
+check "update: it starts with the log" "$log_list" "$(does start)"
+check "update: typing shows the matches" "change-list-label( matches )+reload-sync(cat \"$HOME_CACHE/list\")+change-input-label: run " \
+    "$(FZF_QUERY=re FZF_LIST_LABEL=' log ' does change)"
+check "update: more typing leaves them there" "change-input-label: run " "$(FZF_QUERY=red FZF_LIST_LABEL=' matches ' does change)"
+check "update: clearing brings the log back" "$log_list" "$(FZF_LIST_LABEL=' matches ' does change)"
+check "update: a new log line shows at once, but not over matches or details" "$log_list|change-input-label: run |change-input-label: run " \
+    "$(does log)|$(FZF_QUERY=re FZF_LIST_LABEL=' matches ' does log)|$(HOME_VIEW=5-5 does log)"
+check "update: a new app list only matters to the matches" "change-input-label: run |1" \
+    "$(does list)|$(FZF_QUERY=re FZF_LIST_LABEL=' matches ' does list | grep -c 'reload-sync(cat')"
+check "update: details of a line" "transform-list-label(home-log title 5-5)+reload-sync(home-log show 5-5)+change-input-label: run " "$(HOME_VIEW=5-5 does start)"
+check "update: a new size draws everything again" "${log_list%change*}transform-header(home-buttons --draw)+change-input-label: run " "$(does resize)"
+hint() { FZF_QUERY=$1 FZF_LIST_LABEL=' matches ' does change | sed 's/^change-input-label: run //' | tr -d '─' | xargs -d '\n' echo; }
+check "hint: what a command takes" " wa <name> [message] | wa <name> [message] | yt <anything> | r <name> | uninstall <app> " \
+    "$(hint wa)|$(hint 'wa mom hi')|$(hint yt)|$(hint r)|$(hint 'uninstall red')"
+check "hint: nothing for other words" "||" "$(hint pc)|$(hint red)|$(hint '../wa')"
+check "hint: it fills the edge of the box" 61 "$(FZF_QUERY=wa FZF_LIST_LABEL=' matches ' does change | sed 's/^change-input-label://' | wc -m)"
+
+home-log add ok weather 'secret-free'; id=$(home-log rows | head -n 1 | cut -f2); id=${id#@}
+from_log() { stub fzf "case \"\$*\" in *--filter*) echo \"filter \$2\" >> \"\$LOG\"; grep -m 1 '$3' '$HOME_CACHE/list' ;; *) printf '%s\n' '$1' $'$2' ;; esac"; }
+: > "$LOG"; from_log 'red' "21:02:11 weather\t@$id" '^Reddit'; home-prompt --once
+check "prompt: a quick Enter opens the best match, never the log line" "filter red am" "$(head -n 2 "$LOG" | sed 's/^am.*/am/' | xargs)"
+: > "$LOG"; from_log '' 'Reddit\tcom.reddit/.M\tx' x; home-prompt --once
+check "prompt: emptying the input and Enter opens nothing" 0 "$(calls am)"
+
+# several rounds: each reply is typed text and row; the views it was shown are written down
+rounds() { # typed|row ...
+    printf '%s\n' "$@" > "$CASE/rounds"
+    stub fzf 'case "$*" in *--filter*) exit 1 ;; esac
+reply=$(head -n 1 "$CASE/rounds"); sed -i 1d "$CASE/rounds"
+[ "$reply" ] || { kill $(ps -o ppid= $PPID) $PPID; exit 130; }
+echo "view=$HOME_VIEW page=$HOME_PAGE" >> "$LOG"
+printf "%b\n%b\n" "${reply%%|*}" "${reply#*|}"'
+    : > "$LOG"; export CASE
+    { timeout 10 home-prompt; } > /dev/null 2>&1
+    /usr/bin/sleep 0.5
+}
+stub setsid 'exec "$@"'; stub termux-clipboard-set 'cat > "$CASE/copied"'
+rounds "|line\t@$id" "|close\t@close" "|more\t@page" "red|x"
+check "prompt: a tap on a line opens its details, close leaves them, the arrow turns the page" \
+    "view= page=0|view=$id page=0|view= page=0|view= page=1" "$(grep ^view "$LOG" | paste -sd'|')"
+rounds "|line\t@$id" "|copy\t@copy $id" "red|x"
+check "prompt: copy takes the whole line" "weather|secret-free" "$(sed 1d "$CASE/copied" | paste -sd'|')"
+home-run 'wa Mom' '!wa mom PRIVATE'; id=$(home-log rows | head -n 1 | cut -f2); id=${id#@}
+check "wa: the log names the contact, not what was typed" "ok|wa Mom|chat opened !wa Mom " "$(logged) $(logged 8) $(grep -rl PRIVATE "$HOME_CACHE" "$TMPDIR")"
+rounds "|line\t@$id" "|run again\t@again $id" "red|x"
+check "prompt: run again opens the chat without the message" "$WA [https://wa.me/919876543210]" "$(grep wa.me "$LOG")"
+home-run 'wa x' '!wa 9876500000 PRIVATE'
+check "wa: a typed number is not logged" "ok|wa|chat opened  " "$(logged) $(logged 8) $(grep -rlE 'PRIVATE|98765 ?00000' "$HOME_CACHE" "$TMPDIR")"
+home-run 'wa x' '!wa nobody PRIVATE' > /dev/null
+check "wa: not even when nobody is found" "fail|wa|no WhatsApp contact with that name " "$(logged) $(grep -rl PRIVATE "$HOME_CACHE" "$TMPDIR")"
+stub am 'echo "Error: $*"; exit 1'
+home-run 'wa x' '!wa mom PRIVATE' > /dev/null; home-run 'yt x' '!yt PRIVATE'
+check "yt: nor when Android repeats it in an error" "fail|yt|could not open app.revanced.android.youtube  " "$(logged) $(logged 8) $(grep -rl PRIVATE "$HOME_CACHE" "$TMPDIR")"
+unset FZF_COLUMNS
 
 # --- completion with Tab
 check "tab: fills in the selected row, ready for more text" "wa Asha Rao 0002 |" "$(home-complete 'wa ash' 'wa Asha Rao 0002')|"
@@ -379,6 +574,8 @@ check "tab: an app that starts that way beats the command" "Camera |" "$(home-co
 check "tab: one letter is too little for a command" "wa Universe Cook |" "$(home-complete u 'wa Universe Cook')|"
 check "tab: then the row" "uninstall Reddit |" "$(home-complete 'uninstall ' 'uninstall Reddit')|"
 check "tab: commands without rows" "yt |" "$(home-complete yt 'Type Yet')|"
+check "tab: before the matches are there it ignores the log line" "mo|wa ||" \
+    "$(home-complete mo '21:02:11 ● Moon opened' @5-5)|$(home-complete wa '21:02:11 ● Moon opened' @5-5)|$(home-complete '' '21:02:11 ● Moon opened' @5-5)|"
 check "tab: no match keeps what was typed" "wa mom hello|" "$(home-complete 'wa mom hello' '')|"
 check "tab: odd characters survive" "Joe's \"App\" & Co |" "$(home-complete joe "Joe's \"App\" & Co")|"
 check "tab: a completed name still takes a message" "+919000000002${T}hi" "$(home-lookup wa 'Asha Rao 0002 hi')"
@@ -400,12 +597,12 @@ enter 'uninstall red' '!uninstall com.reddit'; home-prompt --once
 check "uninstall: opens Android's own question" \
     "am [start] [-a] [android.intent.action.DELETE] [-d] [package:com.reddit]" "$(sent)"
 check "uninstall: never moves up the list" 0 "$(grep -c uninstall "$HOME_CACHE/opens")"
-: > "$LOG"; enter 'uninstall nothing' ''; out=$(home-prompt --once)
-check "uninstall: an unknown app opens nothing" "no app called nothing 0" "$out $(calls am)"
-enter 'uninstall nothing' 'info Reddit'; out=$(home-prompt --once)
-check "uninstall: never acts on a row of another command" "no app called nothing 0" "$out $(calls am)"
-stub am 'echo "Error: refused"'; enter 'info red' 'info Reddit'
-check "info: a refusal is reported" "could not open com.reddit" "$(home-prompt --once)"
+: > "$LOG"; enter 'uninstall nothing' ''; home-prompt --once
+check "uninstall: an unknown app opens nothing" "fail|uninstall|no app with that name 0" "$(logged) $(calls am)"
+enter 'uninstall nothing' 'info Reddit'; home-prompt --once
+check "uninstall: never acts on a row of another command" "fail|uninstall|no app with that name 0" "$(logged) $(calls am)"
+stub am 'echo "Error: refused"'; enter 'info red' 'info Reddit'; home-prompt --once
+check "info: a refusal is logged with the app's name" "fail|info Reddit|could not open com.reddit !info com.reddit" "$(logged) $(logged 8)"
 
 # --- buttons
 quick_setup
@@ -414,26 +611,38 @@ cp "$ROOT/commands/wa" "$HOME/commands/travel"; sed -i '/Needs text/d' "$HOME/co
 printf '%s\n' '# a comment' '' 'R  #ff4500  reddit' 'T travel' 'M   wa Mom' 'H wa mom on my way' \
     '5 #123456 echo  torch   $((1 + 1))' '6 nonsense-command' '7 travel' '8 travel' '9 info Reddit' > "$button_file"
 stub tmux 'echo "tmux $*" >> "$LOG"'
-export FZF_COLUMNS=66 FZF_LINES=33
+export FZF_COLUMNS=69 FZF_LINES=33
 at() { home-buttons --at "$1" "$2" | tr '\n\t' '|~'; }
-plain() { home-buttons --draw | sed 's/\x1b\[[0-9;]*m//g'; }
-check "buttons: two rows of three lines with a gap" 7 "$(plain | wc -l)"
-check "buttons: eight per row" "R T M H 5 6 7 8" "$(plain | sed -n 2p | xargs)"
+plain() { home-buttons --draw | colourless; }
+check "buttons: nine in one row of three lines" "3 R T M H 5 6 7 8 9" "$(plain | wc -l) $(plain | sed -n 2p | xargs)"
 check "buttons: a colour is used, not shown" "3" "$(home-buttons --draw | grep -c '38;2;255;69;0m')"
 home-buttons --draw > /dev/null
-check "buttons: tmux learns their height" "tmux set-option -g @button_rows 7" "$(sent)"
+check "buttons: tmux learns their height" "tmux set-option -g @button_rows 3" "$(sent)"
 check "buttons: a tap finds an app by name, ignoring case" "reddit|Reddit~com.reddit/.M~/data/reddit.apk|" "$(at 1 1)"
-check "buttons: edges belong to the right button" "reddit travel" "$(at 3 8 | cut -d'|' -f1) $(at 3 9 | cut -d'|' -f1)"
-check "buttons: a list row can be a button" "wa Mom|wa Mom~!wa Mom~|" "$(at 2 20)"
-check "buttons: second row" "info Reddit|info Reddit~!info com.reddit~|" "$(at 5 3)"
-check "buttons: the row fills the width, the last button reaches the edge" "65 travel" \
-    "$(FZF_COLUMNS=67 plain | sed -n 1p | tr -d '\n' | wc -c) $(FZF_COLUMNS=67 at 2 65 | cut -d'|' -f1)"
-check "buttons: gap and empty places do nothing" "" "$(at 4 1)$(at 5 30)"
+check "buttons: edges belong to the right button" "reddit travel" "$(at 3 7 | cut -d'|' -f1) $(at 3 8 | cut -d'|' -f1)"
+check "buttons: a list row can be a button" "wa Mom|wa Mom~!wa Mom~|" "$(at 2 18)"
+check "buttons: equal gaps, the same room on both sides" "5 11 17 23 29 35 41 47 53 " \
+    "$(FZF_COLUMNS=65 plain | sed -n 2p | grep -ob '[^ ]' | cut -d: -f1 | tr '\n' ' ')"
+check "buttons: the outer ones reach the edges" "reddit info Reddit" \
+    "$(FZF_COLUMNS=65 at 2 1 | cut -d'|' -f1) $(FZF_COLUMNS=65 at 2 59 | cut -d'|' -f1)"
+echo 'X travel' >> "$button_file"
+check "buttons: a tenth one needs an arrow" $'R T M H 5 6 7 8 \U00100142' "$(plain | grep . | xargs)"
+check "buttons: the arrow asks for the next page" "|more~@page|" "$(at 2 60)"
+check "buttons: second page, then the first again" $'9 X \U00100142|R T' \
+    "$(HOME_PAGE=1 plain | grep . | xargs)|$(HOME_PAGE=2 plain | sed -n 2p | xargs | cut -c1-3)"
+check "buttons: a tap on the second page" "info Reddit more" "$(HOME_PAGE=1 at 2 3 | cut -d'|' -f1) $(HOME_PAGE=1 at 2 50 | cut -d'|' -f2 | cut -d'~' -f1)"
+export CASE; HOME_PAGE=0 home-buttons --at 2 60 > "$CASE/arrow"
+stub fzf 'case "$*" in *--filter*) grep -m 1 Reddit "$HOME_CACHE/list"; exit ;; esac
+echo "page=$HOME_PAGE" >> "$LOG"; [ "$(grep -c ^page= "$LOG")" -lt 2 ] || { kill $(ps -o ppid= $PPID) $PPID; exit 130; }
+cat "$CASE/arrow"'
+: > "$LOG"; { timeout 10 home-prompt; } > /dev/null 2>&1; /usr/bin/sleep 0.3
+check "buttons: tapping the arrow turns the page and opens nothing" "page=0 page=1 0" "$(grep ^page "$LOG" | xargs) $(calls am)"
+sed -i '$d' "$button_file"
 tap() { home-buttons --at "$1" "$2" > "$CASE/tapped"; stub fzf "cat '$CASE/tapped'"; home-prompt --once; }
 tap 1 1; check "buttons: tapping opens the app" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
-tap 1 28; check "buttons: a command line keeps its message" "$WA [https://wa.me/919876543210?text=on%20my%20way]" "$(sent)"
-check "buttons: anything else runs as a shell command" "torch 2" "$(tap 1 35)"
-check "buttons: mistakes are shown" 1 "$(tap 1 42 2>&1 | grep -c 'nonsense-command.*not found')"
+tap 1 24; check "buttons: a command line keeps its message" "$WA [https://wa.me/919876543210?text=on%20my%20way]" "$(sent)"
+check "buttons: anything else runs as a shell command" "ok|echo|torch 2" "$(tap 1 31; logged)"
+check "buttons: mistakes are shown" 1 "$(tap 1 38; logged | grep -c 'nonsense-command.*not found')"
 check "buttons: hidden when the keyboard leaves no room" 0 "$(FZF_LINES=12 home-buttons --draw | wc -c)"
 printf ' reddit\n\U000f0001 reddit\n' > "$button_file"
 check "buttons: font icons use their large copy, which hangs upwards from the last line" $'\U0010f232 \U00100001' \
@@ -466,11 +675,40 @@ unset FZF_COLUMNS FZF_LINES
 # --- installed apps appear without restarting the prompt
 setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps
 stub curl 'echo "curl $*" >> "$LOG"'
-home-reload
+home-redraw list; : > "$LOG"; home-reload
 check "reload: unchanged list leaves the prompt alone" 0 "$(calls curl)"
 installed com.reddit/.M /data/reddit.apk com.joe/.Main /data/joe.apk; home-reload
-check "reload: a new app reloads the prompt" 1 "$(grep -c 'reload(home-prompt --rows)' "$LOG")"
+check "reload: a new app reloads the prompt" 1 "$(grep -c 'transform(home-prompt --update list)' "$LOG")"
+for i in {1..12}; do home-redraw list & done; wait
+check "reload: lists built at the same moment are whole, and leave no files" "$(home-prompt --rows | cksum) 0" \
+    "$(cksum < "$HOME_CACHE/list") $(find "$HOME_CACHE" -name 'list.*' ! -name list.lock | wc -l)"
 check "reload: --rows lists the new app" 1 "$(home-prompt --rows | grep -c '^Joe')"
+
+# --- automatic events in the log
+setup; mkdir -p "$HOME_CACHE"; export FZF_COLUMNS=65
+stub curl 'case "$*" in *wttr*) echo "curl: (28) timed out" >&2; exit "${CURL_EXIT:-28}" ;; esac'
+stub termux-battery-status "echo '$battery'"; stub tmux 'exit 0'
+stub ssh 'printf "%s\n" "$STATE"'
+events() { cut -f3-5 "$HOME_CACHE/log" 2>/dev/null | tr '\t\n' ' |'; }
+STATE=awake home-pc > /dev/null
+check "events: the first answer is nothing new" "" "$(events)"
+STATE=asleep home-pc > /dev/null; STATE=asleep home-pc > /dev/null
+check "events: the PC falling asleep is logged once" "step pc asleep|" "$(events)"
+STATE='' home-pc > /dev/null; STATE=asleep home-pc > /dev/null
+check "events: a Pi that was out of reach for a while is not" "step pc asleep|" "$(events)"
+HOME_LOG_START=1 STATE=awake home-pc > /dev/null; STATE=awake home-pc > /dev/null
+check "events: nor what a command did itself" "step pc asleep|" "$(events)"
+rm "$HOME_CACHE/log"; city Testville
+tried() { touch -d '11 minutes ago' "$HOME_CACHE/weather.tried"; touch -d '1 day ago' "$HOME/.config/home/city"; home-refresh; }
+home-refresh; tried
+check "events: failing weather is logged once, with the reason" "fail weather curl 28, timed out| curl: (28) timed out" "$(events) $(home-log get "$(cut -f1 "$HOME_CACHE/log")" 9)"
+stub curl 'printf "18°C Clear"'; tried; touch -d '31 minutes ago' "$HOME_CACHE/weather"; tried
+check "events: and once when it works again" "fail weather curl 28, timed out|step weather 18°C Clear|" "$(events)"
+rm "$HOME_CACHE/log"; stub termux-battery-status 'exit 1'; home-refresh; home-refresh
+check "events: a battery that cannot be read" "fail battery no answer from Termux:API|" "$(events)"
+rm "$HOME_CACHE/log"; home-mode travel; home-mode travel; home-mode off
+check "events: travel mode" "step travel on|step travel off|" "$(events)"
+unset FZF_COLUMNS
 
 # --- home-session, against a real private tmux server
 setup; unset TMUX; export TMUX_TMPDIR=$CASE
@@ -517,6 +755,42 @@ stub ssh 'printf "\e[?1049h\e[?1000h\e[?1002h\e[?1006h\e[Hold screen"; exit 255'
 check "tasks: a lost connection clears the old screen and taps do not close the message" \
     "not connected to the PC|press any key to close| 00" \
     "$(tmux capture-pane -p -t home:=tasks | grep . | tr '\n' '|') $(tmux display -p -t home:=tasks '#{alternate_on}#{mouse_any_flag}')"
+# --- taps on the dashboard, in the same tmux server
+cat > "$CASE/screen" <<'X'
+╭─ log ────────────╮
+│ 10:00:00 ● Maps  │
+│                  │
+│ ── today ─────── │
+╰──────────────────╯
+╭─ run ────────────╮
+│ ❯                │
+╰──────────────────╯
+
+  A  B  C
+X
+stub home-prompt 'printf "\e[?1000h\e[?1006h\e[2J\e[H"; printf %s "$(cat "'"$CASE"'/screen")"; stty raw -echo; exec cat > "'"$CASE"'/keys"'
+cat > "$CASE/tap.py" <<'X'
+import fcntl, os, pty, re, struct, subprocess, sys, termios, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm-256color"
+    os.execvp("tmux", ["tmux", "-u", "attach", "-t", "home"])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 40, 0, 0))
+time.sleep(1)
+def tm(*a): return subprocess.run(["tmux", *a], capture_output=True, text=True).stdout.strip()
+tm("select-window", "-t", "home:home"); tm("resize-pane", "-t", "home:home.2", "-y", "11")
+tm("respawn-pane", "-k", "-t", "home:home.2"); tm("set", "-g", "@button_rows", "3"); time.sleep(1)
+top = int(tm("display", "-p", "-t", "home:home.2", "#{pane_top}")) + 1 # the bar is on top
+out = []
+for row in map(int, sys.argv[2:]):
+    open(sys.argv[1], "w").close()
+    os.write(fd, b"\x1b[<0;6;%dM\x1b[<0;6;%dm" % (top + row + 1, top + row + 1)); time.sleep(0.6) # no double clicks
+    keys = open(sys.argv[1], "rb").read()
+    out.append(("click" if re.search(rb"\[<0;\d+;\d+M", keys) else "") + ("+enter" if b"\r" in keys else "") or "-")
+print(" ".join(out))
+X
+check "taps: lines get Enter, icons only the tap, edges and the input nothing" "- click+enter - - - - - click" \
+    "$(tmux kill-window -t home:home; session; timeout 30 python3 "$CASE/tap.py" "$CASE/keys" 0 1 2 4 5 6 7 10)"
 tmux kill-server
 
 # --- pc
@@ -571,7 +845,7 @@ check "home-pc: awake" "awake awake" "$(home-pc) $(cat "$HOME_CACHE/pc")"
 check "home-pc: the same answer does not redraw" 0 "$(calls curl)"
 STATE=asleep
 check "home-pc: asleep" "asleep asleep" "$(home-pc) $(cat "$HOME_CACHE/pc")"
-check "home-pc: a new answer redraws the buttons once" 1 "$(grep -c 'prompt.sock.*transform-footer(home-buttons --draw)' "$LOG")"
+check "home-pc: a new answer redraws the buttons once" 1 "$(grep -c 'prompt.sock.*transform-header(home-buttons --draw)' "$LOG")"
 touch -d '6 minutes ago' "$HOME_CACHE/pc"; : > "$LOG"; home-pc > /dev/null
 check "home-pc: after a pause it redraws before and after asking" "curl ssh curl" "$(cut -d' ' -f1 "$LOG" | xargs)"
 check "home-pc: an unreachable Pi is unknown" "unknown unknown" "$(STATE='' STATE_EXIT=255 home-pc) $(cat "$HOME_CACHE/pc")"
@@ -594,12 +868,14 @@ finger() { stub termux-fingerprint "echo finger >> \"\$LOG\"; echo '{\"auth_resu
 power() { : > "$LOG"; : > "$SLEPT"; echo "${FAILS:-0}" > "$READY"; bash "$ROOT/commands/power" 2> /dev/null; }
 asked() { grep -c "^ssh $1\$" "$LOG"; }
 finger SUCCESS; STATE=asleep
-check "power: asleep, the Pi wakes it, no finger needed" "the PC is awake 1 0 0" \
+check "power: asleep, the Pi wakes it, no finger needed" "the PC is awake, try 1 1 0 0" \
     "$(power) $(asked 'pi-power wake') $(calls finger) $(asked 'pc-power sleep')"
 check "power: the icon is brought up to date after waking" 2 "$(asked 'pi-power state')"
 check "power: ssh never stops to ask something" 0 "$(calls 'may ask')"
-check "power: it waits until the PC answers the phone" "the PC is awake 4" "$(FAILS=3 power) $(asked 'pc-power ready')"
+check "power: it waits until the PC answers the phone" "the PC is awake, try 4 4" "$(FAILS=3 power) $(asked 'pc-power ready')"
 check "power: it gives up after 8 tries" "no answer from the PC 8" "$(FAILS=99 power) $(asked 'pc-power ready')"
+check "power: its steps are logged" "the Pi says it is asleep|wake signal sent by the Pi" \
+    "$(power > /dev/null; tail -n 2 "$HOME_CACHE/log" | cut -f5 | paste -sd'|')"
 check "power: a failing Pi is reported" "the Pi could not send the signal 0" \
     "$(WAKE_EXIT=1 power) $(asked 'pc-power ready')"
 STATE=awake

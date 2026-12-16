@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # Fill in the dialer: call <name>. You tap call yourself.
 # Needs text
+# Needs screen
 set -uo pipefail
 found=$(home-lookup call "$1")
 case $? in
     0) ;;
-    130) exit 0 ;; # escaped when asked which number
-    *) echo "no contact called $1"; exit 1 ;;
+    130) home-log report '' '' cancelled; exit 0 ;; # when asked which number
+    *) home-log report '' '' "no contact with that name"; exit 1 ;;
 esac
-am start -a android.intent.action.DIAL -d "tel:${found%%$'\t'*}" > /dev/null
+number=${found%%$'\t'*}
+who=$(home-lookup --label call "$number")
+home-log report "${who:+call $who}" "${who:+!call $who}"
+if ! reply=$(am start -a android.intent.action.DIAL -d "tel:$number" 2>&1) ||
+    grep -q '^Error' <<< "$reply"; then
+    home-log report '' '' "could not open the dialer"
+    exit 1
+fi
+home-log report '' '' "dialer opened"

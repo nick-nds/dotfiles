@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Open a subreddit: r <name>
 # Needs text
-if [[ ! $1 =~ ^[A-Za-z0-9_]+$ ]]; then echo "not a subreddit name: $1"; exit 1; fi
-home-open com.reddit.frontpage "https://www.reddit.com/r/$1"
+if [[ ! $1 =~ ^[A-Za-z0-9_]+$ ]]; then home-log report '' '' "not a subreddit name"; exit 1; fi
+home-open com.reddit.frontpage "https://www.reddit.com/r/$1" || exit 1
+home-log report '' '' "subreddit opened"

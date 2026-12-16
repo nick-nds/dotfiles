@@ -1,4 +1,4 @@
-# Buttons under the app list, eight per row. One per line:
+# The row of buttons, nine per page. One per line:
 #   icon  [#colour]  what to run
 #
 # What to run is anything you can type in the prompt (an app's name, travel,
@@ -9,9 +9,7 @@
   Reddit
   YouTube ReVanced
   Camera
-  Maps
   Firefox
-  travel
   pc
   tasks
 󰍹  power

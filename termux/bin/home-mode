@@ -3,12 +3,15 @@
 # settings have actually changed, so what the dashboard shows is true.
 set -uo pipefail
 cache=${HOME_CACHE:-$HOME/.cache/home}
+bin=$(dirname "${BASH_SOURCE[0]}") # Tasker's calls have no usable "env", see tasker/home
 case ${1:-} in
-    travel) echo travel > "$cache/mode" ;;
-    off) [ ! -e "$cache/mode" ] || rm "$cache/mode" ;;
+    travel)
+        [ -e "$cache/mode" ] || bash "$bin/home-log" add step travel on
+        echo travel > "$cache/mode" ;;
+    off)
+        if [ -e "$cache/mode" ]; then rm "$cache/mode"; bash "$bin/home-log" add step travel off; fi ;;
     *) echo "unknown mode: ${1:-}" >&2; exit 1 ;;
 esac
-curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
-    -d 'reload(home-prompt --rows)' 2>/dev/null
+bash "$bin/home-redraw" list
 tmux respawn-pane -k -t home:home.1 2>/dev/null # redraw now, not in 30 s
 exit 0

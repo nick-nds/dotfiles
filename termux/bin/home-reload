@@ -5,6 +5,5 @@ cache=${HOME_CACHE:-$HOME/.cache/home}
 before=$(cksum < "$cache/apps.tsv" 2>/dev/null)
 home-apps || exit 1
 if [ "$before" != "$(cksum < "$cache/apps.tsv")" ]; then
-    curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
-        -d 'reload(home-prompt --rows)'
+    home-redraw list
 fi

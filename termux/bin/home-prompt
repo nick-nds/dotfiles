@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Fuzzy-pick an app and open it, forever. --once stops after one round,
-# --rows only prints the list (home-reload uses it to update a running prompt).
+# The dashboard's input: shows the log, and the apps and commands that match while
+# typing. Runs what is picked, forever. --once stops after one round. For other scripts:
+#   --rows                   print everything that can be picked
+#   --opened <component>     count it, so that it moves up
+#   --update <what changed>  print what fzf has to do: start, change, log, list, resize
 set -uo pipefail
 cache=${HOME_CACHE:-$HOME/.cache/home}
 list=$cache/apps.tsv
@@ -8,31 +11,8 @@ opens=$cache/opens
 once=
 if [ "${1:-}" = --once ]; then once=1; fi
 
-open_app() { # label component
-    local reply
-    if [ "${2:0:1}" = '!' ]; then
-        local name text answer
-        read -r name text <<< "${2:1}"
-        answer=$("$HOME/commands/$name" ${text:+"$text"})
-        if [ "$answer" ]; then
-            echo "$answer"
-            [ "$once" ] || sleep 1.5 # long enough to read it
-        fi
-        return 0
-    fi
-    if [ "${2:0:2}" = '$ ' ]; then # a button with a shell command
-        bash -c "${2:2}"
-        [ "$once" ] || sleep 1 # long enough to see a short answer
-        return 0
-    fi
-    # The same intent a launcher sends, so a running app is resumed, not stacked.
-    # am can report an error and still exit 0.
-    if ! reply=$(am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
-        -f 0x10200000 -n "$2" 2>&1) || grep -q '^Error' <<< "$reply"; then
-        echo "could not open $1"
-        return 1
-    fi
-    record_open "$2"
+best_match() { # typed text
+    fzf --filter "$1" --delimiter '\t' --nth 1 --tiebreak index < "$cache/list" 2>/dev/null | head -n 1
 }
 
 needs_text() { # command name
@@ -44,6 +24,13 @@ needs_text() { # command name
 choose() { # typed-text row
     local verb text label component typed
     IFS=$'\t' read -r label component _ <<< "$2"
+    if [ -z "$1" ]; then # only a log line can be picked without typing
+        if [[ $component == @* ]]; then printf '%s\t%s\n' "$label" "$component"; fi
+        return
+    fi
+    if [[ -z $component || $component == @* ]]; then # Enter was faster than the matches
+        IFS=$'\t' read -r label component _ < <(best_match "$1")
+    fi
     read -r verb text <<< "$1"
     if [ "$text" ] && [[ $verb != */* ]] && needs_text "$verb"; then
         typed="$verb $text"$'\t'"!$verb $text"
@@ -65,8 +52,11 @@ choose() { # typed-text row
 
 record_open() { # component; keeping only recent opens lets the order follow habits
     local recent
+    exec 8>> "$opens.lock"
+    flock 8
     recent=$(tail -n 199 "$opens" 2>/dev/null)
     printf '%s\n' ${recent:+"$recent"} "$1" > "$opens.new" && mv "$opens.new" "$opens"
+    exec 8>&-
 }
 
 # Order: travel apps while travelling, then most opened, then by name. Commands are
@@ -106,29 +96,91 @@ rows() {
         sort -s -t $'\t' -k1,1n -k2,2nr | cut -f3-
 }
 
-[ -s "$list" ] || home-apps
-if [ "${1:-}" = --rows ]; then rows; exit; fi
+arguments() { # typed text; how the command it starts with is used, such as "wa <name> [message]"
+    local verb=${1%% *}
+    if [[ $verb =~ ^[a-z]+$ ]] && needs_text "$verb"; then
+        sed -nE "2s/.*: ($verb .*[]>]).*/\1/p" "$HOME/commands/$verb"
+    fi
+}
 
+# What fzf has to do after a change. HOME_VIEW is the log line whose details are open.
+update() { # start|change|log|list|resize
+    local want=log shown=log hint fill
+    if [ "${HOME_VIEW:-}" ]; then want=details; fi
+    if [ "${FZF_QUERY:-}" ]; then want=matches; fi
+    if [[ ${FZF_LIST_LABEL:-} == *' matches '* ]]; then shown=matches; fi
+    case $want in
+        matches)
+            if [ "$shown" != matches ] || [ "$1" = list ]; then
+                printf 'change-list-label( matches )+reload-sync(cat "%s")+' "$cache/list"
+            fi ;;
+        *)
+            if [ "$shown" = matches ] || [ "$1" = start ] || [ "$1" = resize ] ||
+                { [ "$1" = log ] && [ "$want" = log ]; }; then
+                if [ "$want" = log ]; then printf 'transform-list-label(home-log title)+reload-sync(home-log rows)+'
+                else printf 'transform-list-label(home-log title %s)+reload-sync(home-log show %s)+' "$HOME_VIEW" "$HOME_VIEW"; fi
+            fi ;;
+    esac
+    if [ "$1" = resize ]; then printf 'transform-header(home-buttons --draw)+'; fi
+    hint=$(arguments "${FZF_QUERY:-}")
+    if [ "$hint" ]; then
+        printf -v fill '%*s' "$((FZF_COLUMNS - 11 - ${#hint}))" ''
+        hint=$(printf '\e[38;2;80;73;69m%s \e[38;2;146;131;116m%s \e[m' "${fill// /─}" "$hint")
+    fi
+    printf 'change-input-label: run %s' "$hint" # last: its text goes on to the end
+}
+
+case ${1:-} in
+    --rows) mkdir -p "$cache"; [ -s "$list" ] || home-apps; rows; exit ;;
+    --opened) record_open "$2"; exit ;;
+    --update) update "$2"; exit ;;
+esac
+
+start() { # label component
+    local name=${2%% *}
+    if [ "$once" ] || grep -qs '^# Needs screen' "$HOME/commands/${name#!}"; then
+        home-run "$1" "$2"
+    else # in a session of its own, so that it survives this pane
+        setsid home-run "$1" "$2" < /dev/null > /dev/null 2>&1 &
+    fi
+}
+
+view='' page=0
 while true; do
-    # shellcheck disable=SC2016 # fzf fills in where the tap was
-    choice=$(rows | fzf --delimiter '\t' --with-nth 1 --nth 1 --layout reverse \
-        --print-query --tiebreak index --no-info --no-separator --no-scrollbar --gutter ' ' --prompt '❯ ' --pointer '>' \
+    if [ "$once" ] || [ ! -s "$cache/list" ]; then home-redraw list; else home-redraw list & fi
+    # shellcheck disable=SC2016 # fzf fills in the braces and its own variables
+    choice=$(HOME_VIEW=$view HOME_PAGE=$page fzf --style full --layout default --ansi \
+        --delimiter '\t' --with-nth 1 --nth 1 --print-query --tiebreak index \
+        --no-info --no-separator --gutter ' ' --prompt '❯ ' --pointer '▌' \
+        --list-border rounded --list-label ' log ' --list-label-pos 3 \
+        --input-border rounded --input-label ' run ' --input-label-pos 3 \
         --color "${HOME_FZF_COLORS:-dark}" \
         --listen "$cache/prompt.sock" \
-        --footer "$(home-buttons --draw)" \
-        --bind 'resize:transform-footer(home-buttons --draw)' \
-        --bind 'click-footer:become(home-buttons --at $FZF_CLICK_FOOTER_LINE $FZF_CLICK_FOOTER_COLUMN)' \
-        --bind 'tab:transform-query(home-complete {q} {1})' \
-        --bind 'ctrl-t:execute-silent(tmux new-window zsh)'
-        exit "${PIPESTATUS[1]}") # a quick Enter can end fzf before rows is done
+        --header "$(HOME_PAGE=$page home-buttons --draw)" --header-first --header-border none \
+        --bind 'start:transform(home-prompt --update start)' \
+        --bind 'change:first+transform(home-prompt --update change)' \
+        --bind 'resize:transform(home-prompt --update resize)' \
+        --bind 'click-header:become(home-buttons --at $FZF_CLICK_HEADER_LINE $FZF_CLICK_HEADER_COLUMN)' \
+        --bind 'scroll-up:offset-up,scroll-down:offset-down' \
+        --bind 'enter:transform([ -z "$FZF_QUERY" ] && [ -z {2} ] || echo accept)' \
+        --bind 'tab:transform-query(home-complete {q} {1} {2})' \
+        --bind 'ctrl-t:execute-silent(tmux new-window zsh)' < /dev/null)
     status=$?
     { IFS= read -r typed; IFS= read -r row; } <<< "$choice"$'\n'
     chosen=
     if [ "$status" -le 1 ]; then chosen=$(choose "$typed" "$row"); fi # 1 = no row matched
-    if [ "$chosen" ]; then
-        IFS=$'\t' read -r label component <<< "$chosen"
-        open_app "$label" "$component" || [ "$once" ] || sleep 2
-    fi
+    IFS=$'\t' read -r label component <<< "$chosen"
+    opened=$view view=''
+    case $component in
+        '') ;;
+        @page) page=$((page + 1)) ;;
+        @close) ;;
+        '@copy '*) for field in 2 4 5 9; do home-log get "$opened" "$field"; echo; done | grep . |
+            setsid termux-clipboard-set > /dev/null 2>&1 & ;;
+        '@again '*) start "$(home-log get "$opened" 4)" "$(home-log get "$opened" 8)" ;;
+        @*) view=${component#@} ;;
+        *) start "$label" "$component" ;;
+    esac
     [ "$once" ] && exit 0
     # 1 = no match, 130 = escape; anything else would spin, so slow it down
     case $status in 0 | 1 | 130) ;; *) sleep 2 ;; esac

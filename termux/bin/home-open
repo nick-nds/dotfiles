@@ -4,6 +4,6 @@ set -uo pipefail
 link=$2${3:+$(jq -rn --arg text "$3" '$text | @uri')}
 if ! reply=$(am start -a android.intent.action.VIEW -p "$1" -d "$link" 2>&1) ||
     grep -q '^Error' <<< "$reply"; then
-    echo "could not open $1"
+    home-log report '' '' "could not open $1"
     exit 1
 fi

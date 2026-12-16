@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Tell the running prompt that something changed: home-redraw log|list|buttons, or the box above it:
+# home-redraw box.
+set -uo pipefail
+bin=$(dirname "${BASH_SOURCE[0]}") # Tasker's calls have no usable "env", see tasker/home
+cache=${HOME_CACHE:-$HOME/.cache/home}
+case ${1:-} in
+    log) action='transform(home-prompt --update log)' ;;
+    buttons) action='transform-header(home-buttons --draw)' ;;
+    list)
+        mkdir -p "$cache"
+        exec 9>> "$cache/list.lock" # one at a time: the builds share their files
+        flock 9
+        bash "$bin/home-prompt" --rows > "$cache/list.new"
+        if cmp -s "$cache/list.new" "$cache/list"; then rm "$cache/list.new"; exit 0; fi
+        mv "$cache/list.new" "$cache/list"
+        exec 9>&-
+        action='transform(home-prompt --update list)' ;;
+    box)
+        pid=$(tmux display-message -p -t home:home.1 '#{pane_pid}' 2>/dev/null)
+        if [ "$pid" ] && grep -qsa home-panel "/proc/$pid/cmdline"; then kill -USR1 "$pid"; fi
+        exit 0 ;;
+    *) echo "home-redraw log|list|buttons|box" >&2; exit 1 ;;
+esac
+curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost -d "$action" > /dev/null 2>&1
+exit 0 # no prompt to tell is fine

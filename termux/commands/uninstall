@@ -4,11 +4,15 @@
 # The prompt's rows pass the package name.
 set -uo pipefail
 if ! cut -f2 "${HOME_CACHE:-$HOME/.cache/home}/apps.tsv" | cut -d/ -f1 | grep -qxF -- "$1"; then
-    echo "no app called $1"
+    home-log report '' '' "no app with that name"
     exit 1
 fi
+label=$(awk -F '\t' -v package="$1" 'index($2, package "/") == 1 { print $1; exit }' \
+    "${HOME_CACHE:-$HOME/.cache/home}/apps.tsv")
+home-log report "uninstall $label" "!uninstall $1"
 if ! reply=$(am start -a android.intent.action.DELETE -d "package:$1" 2>&1) ||
     grep -q '^Error' <<< "$reply"; then
-    echo "could not open $1"
+    home-log report '' '' "could not open $1"
     exit 1
 fi
+home-log report '' '' "Android asks"

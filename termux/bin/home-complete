@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# What Tab turns the typed text into: home-complete <typed> <selected row's label>.
+# What Tab turns the typed text into:
+# home-complete <typed> <selected row's label> [its component].
 # A command's name comes first and the rest of its row with the next Tab.
 set -uo pipefail
 typed=$1 label=$2
+if [ -z "$typed" ]; then exit; fi
+if [[ ${3:-} == @* ]]; then label=; fi # still a log line: the matches are not there yet
 
 command_for() { # the command that is, or starts with, the typed text
     local file

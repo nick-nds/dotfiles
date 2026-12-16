@@ -1,25 +1,96 @@
 #!/usr/bin/env bash
-# Print the info block. Reads only the cache, df and /proc, so it is instant.
+# Print the system box. Reads only the cache, df and /proc, so it is instant.
+# Colour means something to look at: yellow, or the state of the PC and the Pi.
 set -uo pipefail
 cache=${HOME_CACHE:-$HOME/.cache/home}
-dim='' reset=''
-if [ -t 1 ] || [ -n "${HOME_COLOR:-}" ]; then dim=$'\e[38;5;245m' reset=$'\e[0m'; fi
+columns=${COLUMNS:-$(tput cols)}
+width=$((columns - 4))
+grey='146;131;116' light='235;219;178' edge='80;73;69' yellow='250;189;47' green='184;187;38' blue='131;165;152' orange='254;128;25'
+if [ -t 1 ] || [ -n "${HOME_COLOR:-}" ]; then colours=1; else colours=; fi
 
-row() { printf '  %s%-10s%s %s\n' "$dim" "$1" "$reset" "${2:--}"; }
+paint() { # variable colour text
+    if [ "$colours" ]; then printf -v "$1" '\e[38;2;%sm%s\e[m' "$2" "$3"; else printf -v "$1" %s "$3"; fi
+}
+repeat() { # variable count character
+    printf -v "$1" '%*s' "$2" ''
+    printf -v "$1" %s "${!1// /$3}"
+}
+
+# One line of the box: a meter and its value on the left, anything on the right.
+row() { # name percent value colour extra right-text right-painted
+    local name full empty value extra side gap
+    paint side "$edge" '│'
+    paint name "$grey" "$(printf '%-10s' "$1")"
+    repeat full $((($2 * 14 + 50) / 100)) '━'
+    repeat empty $((14 - ${#full})) '─'
+    gap=$((width - 26 - ${#3} - ${#5} - ${#6}))
+    if ((gap < 1)); then gap=$((gap + ${#6})); set -- "${@:1:5}" '' ''; fi # no room for the right side
+    if [ "$4" = "$light" ]; then paint full "$grey" "$full"; else paint full "$4" "$full"; fi
+    paint empty "$edge" "$empty"
+    paint value "$4" "$3"
+    paint extra "$grey" "$5"
+    printf '%s %s%s%s  %s%s%*s%s %s\n' "$side" "$name" "$full" "$empty" "$value" "$extra" "$((gap > 0 ? gap : 0))" '' "$7" "$side"
+}
+
+state() { # variable name state colour; sets <variable> and <variable>_text
+    local dot name word
+    paint name "$grey" "$2"; paint dot "$4" '●'; paint word "$light" "$3"
+    printf -v "$1" '%s %s %s' "$name" "$dot" "$word"
+    printf -v "$1_text" '%s ● %s' "$2" "$3"
+}
 
 # after 3 hours offline, no weather is better than wrong weather
-[ -n "$(find "$cache/weather" -size +0 -mmin -180 2>/dev/null)" ] && row weather "$(cat "$cache/weather")"
-if [ -s "$cache/mode" ]; then row mode "$(cat "$cache/mode")"; fi
-row battery "$(jq -r '
-    {CHARGING: "charging", FULL: "full"}[.status] as $state |
-    "\(.percentage)%, \(.temperature | floor)°C, \($state // "not charging")"
-    ' "$cache/battery.json" 2>/dev/null)"
-row storage "$(df -Pk "$HOME" |
-    awk 'NR == 2 { printf "%.0f of %.0f GB", $3 * 1024 / 1e9, $2 * 1024 / 1e9 }')"
-row memory "$(awk '/^MemTotal/ { total = $2 } /^MemAvailable/ { free = $2 }
-    END { printf "%.1f of %.1f GB", (total - free) * 1024 / 1e9, total * 1024 / 1e9 }' \
-    "${HOME_MEMINFO:-/proc/meminfo}")"
-if [ -s "$cache/counts" ]; then
-    row unread "$(sed -E 's/^whatsapp=([0-9]+) missed=([0-9]+)$/whatsapp \1   missed calls \2/
-        s|^off$|off, see ~/.config/home/README|' "$cache/counts")"
+heading=$(find "$cache/weather" -size +0 -mmin -180 -exec cat {} + 2>/dev/null)
+if [ -s "$cache/mode" ]; then heading="$(cat "$cache/mode")${heading:+  $heading}"; fi
+
+heading=${heading:0:columns-15}
+
+pc='' pc_text='' pi='' pi_text=''
+if home-pc --set-up; then
+    case $(find "$cache/pc" -mmin -5 -exec cat {} + 2>/dev/null) in
+        awake) state pc pc awake "$green"; state pi pi online "$green" ;;
+        asleep) state pc pc asleep "$blue"; state pi pi online "$green" ;;
+        unknown) state pc pc unknown "$grey"; state pi pi offline "$yellow" ;;
+        *) state pc pc unknown "$grey"; state pi pi unknown "$grey" ;; # not asked lately
+    esac
 fi
+
+unread='' unread_text='' tint=$yellow
+if [ -s "$cache/counts" ]; then
+    if [ "$(cat "$cache/counts")" = off ]; then
+        unread_text='unread off' tint=$grey # ~/.config/home/README says why
+    else
+        IFS='= ' read -r _ chats _ missed < "$cache/counts"
+        if [ "$chats" -gt 0 ]; then unread_text="$chats chats"; fi
+        if [ "$missed" -gt 0 ]; then unread_text+="${unread_text:+  }$missed missed"; fi
+    fi
+fi
+paint unread "$tint" "$unread_text"
+
+top='' name='' fill='' title='' end=''
+paint top "$edge" '╭─'; paint name "$orange" system; paint end "$edge" '─╮'
+repeat fill $((columns - 12 - (${#heading} ? ${#heading} + 2 : 0))) '─'
+paint fill "$edge" "$fill"; paint title "$grey" "${heading:+ $heading }"
+printf '%s %s %s%s%s\n' "$top" "$name" "$fill" "$title" "$end"
+
+IFS=$'\t' read -r percent degrees charge < <(jq -r '
+    [.percentage, (.temperature | floor), ({CHARGING: "  charging", FULL: "  full"}[.status] // "")] | @tsv
+    ' "$cache/battery.json" 2>/dev/null)
+tint=$light
+if [ "${percent:-100}" -le 20 ] && [ -z "$charge" ]; then tint=$yellow; fi
+row battery "${percent:-0}" "${percent:--}${percent:+%}" "$tint" "${degrees:+  $degrees°C}${charge:-}" "$pc_text" "$pc"
+
+read -r percent value < <(awk '/^MemTotal/ { total = $2 } /^MemAvailable/ { free = $2 }
+    END { printf "%d %.1f of %.1f GB\n", (total - free) * 100 / total, (total - free) * 1024 / 1e9, total * 1024 / 1e9 }' \
+    "${HOME_MEMINFO:-/proc/meminfo}")
+row memory "$percent" "$value" "$light" '' "$pi_text" "$pi"
+
+read -r percent value < <(df -Pk "$HOME" |
+    awk 'NR == 2 { printf "%d %.0f of %.0f GB\n", $3 * 100 / $2, $3 * 1024 / 1e9, $2 * 1024 / 1e9 }')
+tint=$light
+if [ "$percent" -ge 90 ]; then tint=$yellow; fi
+row storage "$percent" "$value" "$tint" '' "$unread_text" "$unread"
+
+repeat fill $((columns - 2)) '─'
+paint fill "$edge" "╰$fill╯"
+printf '%s\n' "$fill"

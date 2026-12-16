@@ -1,5 +1,5 @@
 export PATH=$HOME/bin:$PATH EDITOR=nvim
-export HOME_FZF_COLORS='dark,bg+:#3c3836,fg:#a89984,fg+:#ebdbb2,hl:#fabd2f,hl+:#fabd2f,prompt:#fe8019,pointer:#fe8019,gutter:-1'
+export HOME_FZF_COLORS='dark,bg+:#3c3836,fg:#a89984,fg+:#ebdbb2,hl:#fabd2f,hl+:#fabd2f,prompt:#fe8019,pointer:#fe8019,gutter:-1,border:#504945,label:#fe8019'
 HISTFILE=~/.zsh_history HISTSIZE=20000 SAVEHIST=20000
 setopt share_history hist_ignore_all_dups prompt_subst
 autoload -Uz compinit && compinit

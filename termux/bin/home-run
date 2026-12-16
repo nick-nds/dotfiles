@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Run what was chosen in the prompt and log how it went: home-run <label> <component>.
+# The component is package/activity, "!command text" or "$ shell command".
+set -uo pipefail
+label=$1 component=$2
+export HOME_LOG_START=${EPOCHREALTIME/[.,]/} # for the steps a command logs itself
+id=$HOME_LOG_START-$$
+
+record() { # state name text [detail]; uses $status and $again
+    HOME_LOG_ID=$id HOME_LOG_EXIT=$status HOME_LOG_COMPONENT=$again home-log add "$@"
+}
+
+open_app() {
+    local reply
+    status='' again=$component
+    # The same intent a launcher sends, so a running app is resumed, not stacked.
+    # am can report an error and still exit 0.
+    if ! reply=$(am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+        -f 0x10200000 -n "$component" 2>&1) || grep -q '^Error' <<< "$reply"; then
+        record fail "$label" "could not open" "$reply"
+        return
+    fi
+    record ok "$label" opened
+    home-prompt --opened "$component"
+    home-redraw list
+}
+
+# Runs a command whose output may be kept.
+run_open() { # name, command and arguments
+    local name=$1 said output state=ok
+    shift
+    status='' again=$component
+    record run "$name" || return 0 # it is still running
+    # a file without a name: $(...) would wait for whatever the command leaves running
+    said=$(mktemp)
+    # shellcheck disable=SC2094 # writing and reading go through separate positions
+    exec 3> "$said" 4< "$said"
+    rm "$said"
+    "$@" >&3 2>&1 3>&- 4<&-
+    status=$?
+    output=$(cat <&4)
+    if [ "$status" -ne 0 ]; then state=fail; fi
+    output=${output:-$([ "$state" = ok ] && echo "done" || echo failed)}
+    if [[ $output == *$'\n'* ]]; then record "$state" "$name" "${output##*$'\n'}" "$output"
+    else record "$state" "$name" "$output"; fi
+}
+
+# Runs a command with typed text or a question on the screen. Only what it reports on
+# purpose (home-log report) is logged: the rest may hold a private message.
+run_private() { # name, command and arguments
+    local name=$1 state=ok result='' called component_said named said
+    shift
+    status='' again=''
+    HOME_LOG_REPORT=$(mktemp)
+    export HOME_LOG_REPORT
+    trap 'rm "$HOME_LOG_REPORT"' EXIT
+    record run "$name"
+    if grep -qs '^# Needs screen' "$1"; then "$@"; else "$@" > /dev/null 2>&1; fi
+    status=$?
+    if [ "$status" -ne 0 ]; then state=fail result=failed; else result="done"; fi
+    while IFS= read -r called; do
+        named=${called%%$'\t'*} called=${called#*$'\t'}
+        component_said=${called%%$'\t'*} said=${called#*$'\t'}
+        name=${named:-$name} again=${component_said:-$again} result=${said:-$result}
+    done < "$HOME_LOG_REPORT"
+    record "$state" "$name" "$result"
+}
+
+case $component in
+    '!'*)
+        read -r name text <<< "${component:1}"
+        file=$HOME/commands/$name
+        # a file that cannot be read might be one with typed text
+        if [ -r "$file" ] && ! grep -qE '^# Needs (text|screen)' "$file"; then
+            run_open "$name" "$file" ${text:+"$text"}
+        else
+            run_private "$name" "$file" ${text:+"$text"}
+        fi ;;
+    '$ '*) read -r name _ <<< "${component:2}"; run_open "$name" bash -c "${component:2}" ;;
+    *) open_app ;;
+esac

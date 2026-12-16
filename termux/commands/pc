@@ -12,3 +12,4 @@ if ! reply=$(am start -a android.intent.action.VIEW -f 0x18800000 -p org.kde.kde
     echo "could not open KDE Connect"
     exit 1
 fi
+echo "sent to the PC"

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Ask the Pi whether the PC is awake. Prints awake, asleep or unknown and keeps it for
-# the power button. Asleep can also mean switched off: the Pi only sees no answer.
+# the power button and the system box. Asleep can also mean switched off: the Pi only sees no answer.
 set -uo pipefail
+if [ "${1:-}" = --set-up ]; then # only a phone with this in its ssh config has a Pi to ask
+    grep -qsE '^[[:space:]]*Host[[:space:]](.*[[:space:]])?pi-power([[:space:]]|$)' "$HOME/.ssh/config"
+    exit
+fi
 cache=${HOME_CACHE:-$HOME/.cache/home}
-redraw() {
-    curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
-        -d 'transform-footer(home-buttons --draw)' > /dev/null
-}
+redraw() { home-redraw buttons; home-redraw box; }
 
 mkdir -p "$cache"
 before=$(find "$cache/pc" -mmin -5 -exec cat {} + 2>/dev/null)
@@ -16,4 +17,11 @@ state=$(timeout 10 ssh -n -o BatchMode=yes -o ConnectTimeout=5 pi-power state 2>
 case $state in awake | asleep) ;; *) state=unknown ;; esac
 echo "$state" > "$cache/pc.$$" && mv "$cache/pc.$$" "$cache/pc" # power may run at the same time
 if [ "$state" != "$before" ]; then redraw; fi
+# Worth a line in the log, unless a command that logs its own steps caused it. Losing
+# touch with the Pi for a while is not.
+known=$(cat "$cache/pc.known" 2>/dev/null)
+if [ "$state" != unknown ] && [ "$state" != "$known" ]; then
+    echo "$state" > "$cache/pc.known"
+    if [ "$known" ] && [ -z "${HOME_LOG_START:-}" ]; then home-log add step pc "$state"; fi
+fi
 echo "$state"

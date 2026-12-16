@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# The launcher's log: what ran, when, how long it took and what went wrong.
+#   add <run|ok|fail|step> <name> [text] [detail]   a line; "run" fails if it already runs
+#   report <name> <component> [result]              what a command with typed text says about
+#                                                   itself; the result is printed as well
+#   rows | title [id] | show <id>                   for the prompt, newest row first
+#   get <id> <field number>                         one field of a line
+# Never pass typed text here: it may be a private message.
+# Fields: id, time, state, name, text, duration, exit status, component, detail. A later
+# line with the same id replaces the earlier one. The id ends in the pid that runs it.
+set -uo pipefail
+shopt -s extglob
+umask 077
+LC_TIME=C # the day is compared as text
+cache=${HOME_CACHE:-$HOME/.cache/home}
+file=$cache/log
+dim=$'\e[38;2;146;131;116m' line=$'\e[38;2;80;73;69m' action=$'\e[38;2;250;189;47m'
+red=$'\e[38;2;251;73;52m' orange=$'\e[38;2;254;128;25m' reset=$'\e[m'
+
+clean() { # text; makes it one field, which printf %b turns back
+    local text=$1
+    text=${text//$'\e['*([0-9;?])[a-zA-Z]/}
+    text=${text//$'\t'/ }
+    text=${text//\\/\\\\}
+    text=${text//$'\n'/\\n}
+    printf %s "${text//[[:cntrl:]]/}"
+}
+
+unfinished() { # [component]; prints the ids whose commands are still running
+    local id
+    component=${1:-} awk -F '\t' '
+        { state[$1] = $3; component[$1] = $8 }
+        END { for (id in state)
+            if (state[id] == "run" && (ENVIRON["component"] == "" || ENVIRON["component"] == component[id])) print id }
+        ' "$file" 2>/dev/null |
+        while IFS= read -r id; do
+            if grep -qsa home-run "/proc/${id##*-}/cmdline"; then echo "$id"; fi
+        done
+}
+
+add() { # state name [text] [detail]
+    local now=${EPOCHREALTIME/[.,]/} time tenths duration='' component text=${3:-} detail=${4:-}
+    if [ "${#detail}" -gt 2000 ]; then detail=${detail: -2000}; fi # errors tend to end with the reason
+    component=$(clean "${HOME_LOG_COMPONENT:-}")
+    printf -v time '%(%a %d %b %H:%M:%S)T' -1
+    if [ "${HOME_LOG_START:-}" ] && [ "$1" != run ]; then
+        tenths=$(((now - HOME_LOG_START) / 100000))
+        if ((tenths < 600)); then duration=$((tenths / 10)).$((tenths % 10))s; else duration=$((tenths / 600))m; fi
+    fi
+    mkdir -p "$cache"
+    exec 9>> "$file.lock"
+    flock 9
+    if [ "$1" = run ] && [ "$component" ] && [ "$(unfinished "$component")" ]; then exit 1; fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${HOME_LOG_ID:-$now-$$}" "$time" "$1" \
+        "$(clean "$2")" "$(clean "${text:0:2000}")" "$duration" "${HOME_LOG_EXIT:-}" "$component" \
+        "$(clean "$detail")" >> "$file"
+    if [ "$(wc -l < "$file")" -gt 600 ]; then tail -n 500 "$file" > "$file.new" && mv "$file.new" "$file"; fi
+    exec 9>&-
+    bash "$(dirname "${BASH_SOURCE[0]}")/home-redraw" log
+}
+
+rows() {
+    local today yesterday
+    printf -v today '%(%a %d %b)T' -1
+    yesterday=$(LC_ALL=C date -d yesterday '+%a %d %b')
+    running=$(unfinished | tr '\n' ' ') awk -F '\t' -v width="$((${FZF_COLUMNS:-$(tput cols)} - 6))" \
+        -v today="$today" -v yesterday="$yesterday" '
+        function colour(code, text) { return "\033[38;2;" code "m" text "\033[m" }
+        function fit(text, size) {
+            if (length(text) > size) text = substr(text, 1, size - 1) "…"
+            return text sprintf("%" size - length(text) "s", "")
+        }
+        function show(n,    field, state, text, dot, tint) {
+            split(record[n], field, "\t")
+            state = field[3]; text = field[5]; gsub(/\\\\/, "\\", text)
+            if (times[n] > 1) text = text ", " times[n] " times"
+            dot = "80;73;69"; tint = "235;219;178"
+            if (state == "ok") dot = "184;187;38"
+            if (state == "fail") dot = tint = "251;73;52"
+            if (state == "run") {
+                if (field[1] in alive) { dot = tint = "254;128;25"; text = "running" }
+                else { dot = "250;189;47"; text = "stopped" }
+            }
+            print colour("146;131;116", substr(field[2], 12)) " " colour(dot, "●") " " \
+                colour("168;153;132", fit(field[4], 11)) " " colour(tint, fit(text, width - 30)) " " \
+                colour("146;131;116", sprintf("%6s", field[6])) "\t@" field[1]
+        }
+        function divider(day,    name, rest) {
+            name = day == today ? "today" : day == yesterday ? "yesterday" : day
+            rest = sprintf("%" width - length(name) - 4 "s", ""); gsub(/ /, "─", rest)
+            print colour("80;73;69", "── ") colour("146;131;116", name) " " colour("80;73;69", rest) "\t"
+        }
+        BEGIN { count = split(ENVIRON["running"], ids, " "); for (i = 1; i <= count; i++) alive[ids[i]] }
+        { record[NR] = $0; last[$1] = NR }
+        END {
+            for (n = NR; n > 0; n--) {
+                split(record[n], field, "\t")
+                if (last[field[1]] != n) continue
+                if (field[1] in alive) { show(n); continue }
+                day = substr(field[2], 1, 10)
+                same = field[3] == "ok" ? day "\t" field[4] "\t" field[5] "\t" field[8] : ""
+                if (same != "" && same == before) { times[order[size]]++; continue }
+                before = same; order[++size] = n; times[n] = 1; days[size] = day
+            }
+            for (i = 1; i <= size; i++) {
+                show(order[i])
+                if (i == size || days[i + 1] != days[i]) divider(days[i])
+            }
+        }' "$file" 2>/dev/null
+}
+
+get() { # id field
+    local value
+    value=$(id=$1 awk -F '\t' -v field="$2" '$1 == ENVIRON["id"] { value = $field } END { print value }' "$file" 2>/dev/null)
+    printf %b "$value"
+}
+
+title() { # [id]; fills the top edge of the box
+    local name=log right='' tint=$dim today fill
+    if [ "${1:-}" ]; then
+        name=$(get "$1" 4) right=$(get "$1" 2)
+        name=${name:0:30} right=${right##* }
+    else
+        printf -v today '%(%a %d %b)T' -1
+        right=$(awk -F '\t' -v today="$today" '{ failed[$1] = $3 == "fail" && substr($2, 1, 10) == today }
+            END { for (id in failed) count += failed[id]; if (count) print count " failed" }' "$file" 2>/dev/null)
+        tint=$red
+    fi
+    if [ -z "$right" ]; then printf '%s %s %s' "$orange" "$name" "$reset"; return; fi
+    printf -v fill '%*s' "$((${FZF_COLUMNS:-$(tput cols)} - 8 - ${#name} - ${#right}))" ''
+    printf '%s %s %s%s%s %s %s' "$orange" "$name" "$line" "${fill// /─}" "$tint" "$right" "$reset"
+}
+
+show() { # id; the rows are bottom up, like everything in the prompt
+    local text detail status duration facts='' width=$((${FZF_COLUMNS:-$(tput cols)} - 6))
+    text=$(get "$1" 5) detail=$(get "$1" 9) status=$(get "$1" 7) duration=$(get "$1" 6)
+    if [ "$status" ]; then facts="exit $status"; fi
+    if [ "$duration" ]; then facts+="${facts:+, }took $duration"; fi
+    {
+        if [ "$text$detail" ]; then
+            printf '%s\n' ${text:+"$text"} ${detail:+"$detail"} | fold -s -w "$width" | sed $'s/$/\t/'
+        fi
+        if [ "$facts" ]; then printf '%s%s%s\t\n' "$dim" "$facts" "$reset"; fi
+        if [ "$(get "$1" 1)" ]; then
+            printf '\t\n'
+            if [ "$(get "$1" 8)" ]; then printf '%srun again%s\t@again %s\n' "$action" "$reset" "$1"; fi
+            printf '%scopy%s\t@copy %s\n' "$action" "$reset" "$1"
+        fi
+        printf '%sclose%s\t@close\n' "$dim" "$reset"
+    } | tac
+}
+
+case ${1:-} in
+    add) shift; add "$@" ;;
+    report)
+        printf '%s\t%s\t%s\n' "$2" "$3" "${4:-}" >> "${HOME_LOG_REPORT:-/dev/null}"
+        if [ "${4:-}" ]; then echo "$4"; fi ;;
+    rows) rows ;;
+    title) title "${2:-}" ;;
+    show) show "$2" ;;
+    get) get "$2" "$3" ;;
+    *) echo "see the top of $0" >&2; exit 1 ;;
+esac

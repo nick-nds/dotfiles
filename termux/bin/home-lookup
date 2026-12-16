@@ -4,6 +4,12 @@
 # has several numbers it asks which one; with --all it lists them instead.
 # For wa the text can also start with a phone number, Indian unless it has a country code.
 set -uo pipefail
+# home-lookup --label wa|call <number> prints how the list calls that number.
+if [ "$1" = --label ]; then
+    number=$3 awk -F '\t' -v command="$2" '$1 == command && $3 == ENVIRON["number"] { print $2; exit }' \
+        "${HOME_CACHE:-$HOME/.cache/home}/contacts.tsv" 2>/dev/null
+    exit
+fi
 all=
 if [ "$1" = --all ]; then all=1; shift; fi
 

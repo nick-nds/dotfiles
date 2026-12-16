@@ -9,13 +9,23 @@ mkdir -p "$cache"
 store() { # file, content on stdin; replaces atomically, ignores empty input
     local new=$cache/$1.new # fixed name: a killed run leaves nothing to pile up
     cat > "$new"
-    if [ -s "$new" ]; then mv "$new" "$cache/$1"; else rm "$new"; fi
+    if grep -q . "$new"; then mv "$new" "$cache/$1"; else rm "$new"; fi
+}
+
+# A source that keeps failing gets one line in the log, and one when it works again.
+trouble() { # name text [detail]
+    if [ ! -e "$cache/$1.failed" ]; then : > "$cache/$1.failed"; home-log add fail "$@"; fi
+}
+works() { # name text
+    if [ -e "$cache/$1.failed" ]; then rm "$cache/$1.failed"; home-log add step "$@"; fi
 }
 
 refresh_battery() {
-    timeout 15 termux-battery-status |
-        jq -ce 'select(.percentage) | {percentage, temperature, status}' 2>/dev/null |
-        store battery.json
+    local battery
+    battery=$(timeout 15 termux-battery-status |
+        jq -ce 'select(.percentage) | {percentage, temperature, status}' 2>/dev/null)
+    store battery.json <<< "$battery"
+    if [ "$battery" ]; then works battery "answers again"; else trouble battery "no answer from Termux:API"; fi
 }
 
 # Without notification access, Termux:API opens a settings page on every call and
@@ -37,7 +47,7 @@ refresh_counts() {
 }
 
 refresh_weather() {
-    local city reply
+    local city reply status error
     city=$(head -n 1 "$city_file" 2>/dev/null)
     if [ -z "$city" ]; then
         [ ! -f "$cache/weather" ] || rm "$cache/weather"
@@ -48,16 +58,21 @@ refresh_weather() {
         [ -n "$(find "$cache/weather" -mmin -30 2>/dev/null
             find "$cache/weather.tried" -mmin -10 2>/dev/null)" ]; then return; fi
     touch "$cache/weather.tried"
-    reply=$(curl -sf -m 10 "https://wttr.in/$(jq -rn --arg c "$city" '$c | @uri')?format=%t+%C") || return
+    reply=$(curl -sSf -m 10 "https://wttr.in/$(jq -rn --arg c "$city" '$c | @uri')?format=%t+%C" 2> "$cache/weather.error")
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        error=$(cat "$cache/weather.error")
+        trouble weather "curl $status, ${error#*) }" "$error"
+        return
+    fi
     # wttr.in can answer 200 with an error page
     if [ "${#reply}" -le 60 ] && [[ $reply == *°* ]]; then
         echo "${reply#+}" | store weather
+        works weather "${reply#+}"
     fi
 }
 
-refresh_pc() { # only on a phone that is set up for the power command
-    if grep -qsE '^[[:space:]]*Host[[:space:]](.*[[:space:]])?pi-power([[:space:]]|$)' "$HOME/.ssh/config"; then home-pc > /dev/null; fi
-}
+refresh_pc() { if home-pc --set-up; then home-pc > /dev/null; fi; }
 
 refresh_pc # first: the others can be slow, and its button would show an old state
 refresh_battery
