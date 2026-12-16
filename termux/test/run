@@ -337,6 +337,20 @@ check "wa: a longer name without WhatsApp never falls back to a shorter one" 1 \
 check "wa: escaping the question opens nothing" " 0" "$(home-prompt --once) $(calls am)"
 enter 'wa asha rao 0001 hi' ''; home-prompt --once
 check "wa: the last digits pick a number directly" "$WA [https://wa.me/919000000001?text=hi]" "$(sent)"
+to() { home-lookup wa "$1" | tr '\t' '|'; }
+check "wa number: India without a country code" "+919876500000| +919876500000| +919876500000|hi" \
+    "$(to 9876500000) $(to 09876500000) $(to '98765 00000 hi')"
+check "wa number: a country code is kept" "+420601123456| +420601123456|ahoj +420601123456| +919876500000|" \
+    "$(to +420601123456) $(to '+420 601 123 456 ahoj') $(to 00420601123456) $(to 919876500000)"
+check "wa number: common ways of writing it" "+14155550100|hi +919876500000|ok" \
+    "$(to '+1 (415) 555-0100 hi') $(to '+91 98765-00000 ok')"
+check "wa number: digits in the message stay there" "+919876500000|5 min +919876500000|10 30 +14155550100|2" \
+    "$(to '9876500000 5 min') $(to '+91 98765 00000 10 30') $(to '+1 415 555 0100 2')"
+check "wa number: too short or too long is not a number" "1 1 1" \
+    "$(for n in 12345 12345678 1234567890123456; do home-lookup wa $n > /dev/null; echo $?; done | xargs)"
+check "wa number: call still looks for a contact only" 1 "$(home-lookup call '1800 123 4567' > /dev/null; echo $?)"
+enter 'wa 9876500000 on my way' ''; home-prompt --once
+check "wa number: opens that chat with the message" "$WA [https://wa.me/919876500000?text=on%20my%20way]" "$(sent)"
 enter 'call mom' 'call Mom'; home-prompt --once
 check "call: only fills in the dialer" "am [start] [-a] [android.intent.action.DIAL] [-d] [tel:+919876543210]" "$(sent)"
 enter 'yt lofi mix' ''; home-prompt --once

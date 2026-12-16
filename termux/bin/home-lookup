@@ -2,9 +2,29 @@
 # home-lookup wa|call "<name and more text>" prints number<TAB>more text for a contact.
 # The longest name that the text starts with wins; case does not matter. If that name
 # has several numbers it asks which one; with --all it lists them instead.
+# For wa the text can also start with a phone number, Indian unless it has a country code.
 set -uo pipefail
 all=
 if [ "$1" = --all ]; then all=1; shift; fi
+
+# Prints number<TAB>more text if the text starts with a phone number. Its groups are
+# joined only until the number is complete, so "98765 00000 5 min" keeps its "5".
+phone_number() {
+    local rest=$1 number='' group
+    while [[ $rest =~ ^(\+?[0-9()-]+)(\ +(.*))?$ ]]; do
+        group=${BASH_REMATCH[1]//[()-]/} rest=${BASH_REMATCH[3]}
+        number+=$group
+        if [[ ${#group} -ge 10 || $number =~ ^(0?[6-9][0-9]{9}|\+?91[0-9]{10}|\+1[0-9]{10})$ ]]; then break; fi
+    done
+    if [[ $number == 00* ]]; then number=+${number#00}; fi
+    if [[ $number =~ ^0?([0-9]{10})$ ]]; then
+        number=+91${BASH_REMATCH[1]}
+    elif [[ $number =~ ^[0-9]{11,}$ ]]; then
+        number=+$number
+    fi
+    [[ $number =~ ^\+[0-9]{8,15}$ ]] && printf '%s\t%s\n' "$number" "$rest"
+}
+if [ "$1" = wa ] && phone_number "$2"; then exit 0; fi
 
 # Names are matched among all contacts, so that text for "Asha Papa", who is not on
 # WhatsApp, can never end up as the message "papa" to "Asha".

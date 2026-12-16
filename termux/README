@@ -12,6 +12,8 @@ On the phone:
                                            the apps in ~/.config/home/travel-apps on top;
                                            ends by itself on the home wifi
   wa <name> [message]                      open a WhatsApp chat; you tap send
+  wa <number> [message]                    the same without a contact; +91 unless the
+                                           number has a country code
   call <name>                              fill in the dialer; you tap call
   yt <search>, r <subreddit>               YouTube results, a subreddit
   info <app>                               Android's App info page
