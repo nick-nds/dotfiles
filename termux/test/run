@@ -472,6 +472,31 @@ check "session: a half-built dashboard is rebuilt" "$whole" "$(panes)"
 check "session: rebuilding keeps other windows" 1 "$(tmux list-windows -t home -F '#W' | grep -c work)"
 tmux kill-window -t home:home; session
 check "session: a closed dashboard is rebuilt" "$whole" "$(panes)"
+check "session: Ctrl+a is left for the PC's tmux" "C-b 0" \
+    "$(tmux show -gv prefix) $(tmux list-keys -T prefix | grep -c ' C-a ')"
+
+# --- tasks, in the same tmux server
+stub ssh 'echo "ssh $*" >> "$LOG"; exec sleep 1003'
+tasks() { bash "$ROOT/commands/tasks"; sleep 0.5; }
+task_windows() { tmux list-windows -t home -F '#W' | grep -cx tasks; }
+tmux new-window -d -t home: -n tasks-notes 'exec sleep 1004'
+tasks
+check "tasks: opens one window in front, connected to the PC" "1 tasks ssh -t pc tmux -u a" \
+    "$(task_windows) $(tmux display -p -t home: '#W') $(grep ^ssh "$LOG")"
+tasks
+check "tasks: again closes it and no other window" "0 1" "$(task_windows) $(tmux list-windows -t home -F '#W' | grep -c tasks-notes)"
+stub ssh 'echo "left $*" >> "$LOG"'; tasks
+check "tasks: leaving the PC's tmux closes the window" "1 0" "$(calls left) $(task_windows)"
+stub ssh 'echo "no sessions"; exit 1'; tasks
+check "tasks: a failure stays readable" "no sessions|not connected to the PC|press any key to close|" \
+    "$(tmux capture-pane -p -t home:=tasks | grep . | tr '\n' '|')"
+tmux send-keys -t home:=tasks x; sleep 0.5
+check "tasks: a key closes the message" 0 "$(task_windows)"
+# a lost connection leaves the PC tmux's full screen and mouse mode behind
+stub ssh 'printf "\e[?1049h\e[?1000h\e[?1002h\e[?1006h\e[Hold screen"; exit 255'; tasks
+check "tasks: a lost connection clears the old screen and taps do not close the message" \
+    "not connected to the PC|press any key to close| 00" \
+    "$(tmux capture-pane -p -t home:=tasks | grep . | tr '\n' '|') $(tmux display -p -t home:=tasks '#{alternate_on}#{mouse_any_flag}')"
 tmux kill-server
 
 # --- pc

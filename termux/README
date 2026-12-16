@@ -18,13 +18,15 @@ On the phone:
   yt <search>, r <subreddit>               YouTube results, a subreddit
   pc                                       lock the PC, or unlock it if it is locked; asks for
                                            a fingerprint
+  tasks                                    show the PC's tmux in a window; again closes it.
+                                           Ctrl+a goes to the PC, Ctrl+b to the phone
   info <app>                               Android's App info page
   uninstall <app>                          Android's uninstall question
   buttons                                  edit the icon buttons under the list:
                                            ~/.config/home/buttons, on the phone only
   Tab                                      complete: wa mo<Tab> becomes wa Mom
   ctrl-t                                   new zsh window; exit returns to the dashboard
-  C-a 1                                    back to the dashboard
+  C-b 1                                    back to the dashboard
 
 On the PC:
   ./test/run    run the script tests
@@ -52,6 +54,17 @@ pc needs KDE Connect, paired. On the PC, add a command for the phone named Toggl
 Then put its link on one line in ~/.config/home/pc on the phone:
   kdeconnect://runcommand/<the PC's device id>/<the command's id>
 The command's id is in ~/.config/kdeconnect/<phone>/kdeconnect_runcommand/config on the PC.
+
+tasks needs ssh from the phone to the PC, with a key. Use a private network such as
+Tailscale, never a port opened on the router. In ~/.ssh/config on the phone:
+  Host pc
+    HostName <the PC's Tailscale address>
+    User <your user on the PC>
+    IdentityFile ~/.ssh/pc
+    IdentitiesOnly yes
+    ConnectTimeout 15
+    ServerAliveInterval 15
+    ServerAliveCountMax 2
 
 pc/lock-when-away runs on the PC, started by i3. When the phone has been gone for 2 minutes
 it locks the PC after 2 minutes without keyboard or mouse. A phone that is switched off or

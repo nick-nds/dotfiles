@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Show the PC's tmux in a window of its own, or close that window if it is open.
+# What runs on the PC keeps running either way.
+set -uo pipefail
+if [ "${1:-}" = --connect ]; then # inside the window
+    # -u: a command run by ssh gets no locale, and tmux would draw icons as _
+    ssh -t pc tmux -u a && exit
+    # A lost connection leaves the PC tmux's full screen and mouse mode on; with those, a
+    # tap would count as a key and close the message.
+    printf '\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1049l\e[?25h\e[m'
+    printf '\nnot connected to the PC\npress any key to close\n'
+    read -rsn 1
+    exit
+fi
+window=$(tmux list-windows -t '=home' -F '#W #{window_id}' | sed -n 's/^tasks //p')
+if [ "$window" ]; then
+    tmux kill-window -t "$window"
+else
+    tmux new-window -t '=home:' -n tasks "bash '$0' --connect"
+fi
