@@ -20,6 +20,11 @@ open_app() { # label component
         fi
         return 0
     fi
+    if [ "${2:0:2}" = '$ ' ]; then # a button with a shell command
+        bash -c "${2:2}"
+        [ "$once" ] || sleep 1 # long enough to see a short answer
+        return 0
+    fi
     # The same intent a launcher sends, so a running app is resumed, not stacked.
     # am can report an error and still exit 0.
     if ! reply=$(am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
@@ -105,10 +110,14 @@ rows() {
 if [ "${1:-}" = --rows ]; then rows; exit; fi
 
 while true; do
+    # shellcheck disable=SC2016 # fzf fills in where the tap was
     choice=$(rows | fzf --delimiter '\t' --with-nth 1 --nth 1 --layout reverse \
         --print-query --tiebreak index --no-info --no-separator --no-scrollbar --gutter ' ' --prompt '❯ ' --pointer '>' \
         --color "${HOME_FZF_COLORS:-dark}" \
         --listen "$cache/prompt.sock" \
+        --footer "$(home-buttons --draw)" \
+        --bind 'resize:transform-footer(home-buttons --draw)' \
+        --bind 'click-footer:become(home-buttons --at $FZF_CLICK_FOOTER_LINE $FZF_CLICK_FOOTER_COLUMN)' \
         --bind 'ctrl-t:execute-silent(tmux new-window zsh)'
         exit "${PIPESTATUS[1]}") # a quick Enter can end fzf before rows is done
     status=$?

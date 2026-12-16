@@ -1,0 +1,26 @@
+# Buttons under the app list, eight per row. One per line:
+#   icon  [#colour]  what to run
+#
+# What to run is anything you can type in the prompt (an app's name, travel,
+# wa Mom, wa Mom on my way, info Reddit) or else a shell command.
+
+  WhatsApp
+  Phone
+  Reddit
+  YouTube ReVanced
+  Camera
+  Maps
+  Firefox
+  travel
+
+# Icons to copy. Emoji work too; more at nerdfonts.com/cheat-sheet
+#  music        search       heart        person
+#  people       settings     home         clock
+#  calendar     mail         message      bell
+#  light        shopping     card         money
+#  food         coffee       car          motorbike
+#  train        game         pictures     video
+#  files        download     book         terminal
+#  code         GitHub       Google       Chrome
+#  LinkedIn     Instagram    Spotify      Telegram
+#  Discord      Android

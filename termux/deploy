@@ -14,4 +14,6 @@ for pair in tmux.conf:.tmux.conf zshrc:.zshrc \
         ssh termux "cat > ~/${pair#*:}" < "${pair%%:*}"
     fi
 done
+# the owner's own file: only provided when missing, never overwritten
+ssh termux '[ -e ~/.config/home/buttons ] || cat > ~/.config/home/buttons' < buttons
 ssh termux 'chmod 700 ~/.termux/tasker ~/.termux/tasker/home; termux-reload-settings'

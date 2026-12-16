@@ -375,6 +375,42 @@ check "uninstall: never acts on a row of another command" "no app called nothing
 stub am 'echo "Error: refused"'; enter 'info red' 'info Reddit'
 check "info: a refusal is reported" "could not open com.reddit" "$(home-prompt --once)"
 
+# --- buttons
+quick_setup
+button_file=$HOME/.config/home/buttons
+cp "$ROOT/commands/wa" "$HOME/commands/travel"; sed -i '/Needs text/d' "$HOME/commands/travel"
+printf '%s\n' '# a comment' '' 'R  #ff4500  reddit' 'T travel' 'M   wa Mom' 'H wa mom on my way' \
+    '5 #123456 echo  torch   $((1 + 1))' '6 nonsense-command' '7 travel' '8 travel' '9 info Reddit' > "$button_file"
+stub tmux 'echo "tmux $*" >> "$LOG"'
+export FZF_COLUMNS=66 FZF_LINES=33
+at() { home-buttons --at "$1" "$2" | tr '\n\t' '|~'; }
+plain() { home-buttons --draw | sed 's/\x1b\[[0-9;]*m//g'; }
+check "buttons: two rows of three lines with a gap" 7 "$(plain | wc -l)"
+check "buttons: eight per row" "R T M H 5 6 7 8" "$(plain | sed -n 2p | xargs)"
+check "buttons: a colour is used, not shown" "3" "$(home-buttons --draw | grep -c '38;2;255;69;0m')"
+home-buttons --draw > /dev/null
+check "buttons: tmux learns their height" "tmux set-option -g @button_rows 7" "$(sent)"
+check "buttons: a tap finds an app by name, ignoring case" "reddit|Reddit~com.reddit/.M~/data/reddit.apk|" "$(at 1 1)"
+check "buttons: edges belong to the right button" "reddit travel" "$(at 3 8 | cut -d'|' -f1) $(at 3 9 | cut -d'|' -f1)"
+check "buttons: a list row can be a button" "wa Mom|wa Mom~!wa Mom~|" "$(at 2 20)"
+check "buttons: second row" "info Reddit|info Reddit~!info com.reddit~|" "$(at 5 3)"
+check "buttons: the row fills the width, the last button reaches the edge" "65 travel" \
+    "$(FZF_COLUMNS=67 plain | sed -n 1p | tr -d '\n' | wc -c) $(FZF_COLUMNS=67 at 2 65 | cut -d'|' -f1)"
+check "buttons: gap and empty places do nothing" "" "$(at 4 1)$(at 5 30)"
+tap() { home-buttons --at "$1" "$2" > "$CASE/tapped"; stub fzf "cat '$CASE/tapped'"; home-prompt --once; }
+tap 1 1; check "buttons: tapping opens the app" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
+tap 1 28; check "buttons: a command line keeps its message" "$WA [https://wa.me/919876543210?text=on%20my%20way]" "$(sent)"
+check "buttons: anything else runs as a shell command" "torch 2" "$(tap 1 35)"
+check "buttons: mistakes are shown" 1 "$(tap 1 42 2>&1 | grep -c 'nonsense-command.*not found')"
+check "buttons: hidden when the keyboard leaves no room" 0 "$(FZF_LINES=12 home-buttons --draw | wc -c)"
+printf ' reddit\n\U000f0001 reddit\n' > "$button_file"
+check "buttons: font icons use their large copy, which hangs upwards from the last line" $'\U0010f232 \U00100001' \
+    "$(plain | sed -n 3p | xargs)"
+rm "$button_file"
+check "buttons: none without a file" 0 "$(home-buttons --draw | wc -c)"
+check "buttons: every default one is valid" "" "$(awk '!/^#/ && NF && ($2 ~ /^#/ ? NF < 3 || $2 !~ /^#[0-9a-f]{6}$/ : NF < 2)' "$ROOT/buttons")"
+unset FZF_COLUMNS FZF_LINES
+
 # --- installed apps appear without restarting the prompt
 setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps
 stub curl 'echo "curl $*" >> "$LOG"'

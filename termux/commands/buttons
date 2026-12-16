@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Edit the icon buttons; they are redrawn when the editor closes.
+tmux new-window -n buttons "${EDITOR:-nano} ~/.config/home/buttons; tmux respawn-pane -k -t home:home.2"

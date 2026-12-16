@@ -16,6 +16,8 @@ On the phone:
   yt <search>, r <subreddit>               YouTube results, a subreddit
   info <app>                               Android's App info page
   uninstall <app>                          Android's uninstall question
+  buttons                                  edit the icon buttons under the list:
+                                           ~/.config/home/buttons, on the phone only
   ctrl-t                                   new zsh window; exit returns to the dashboard
   C-a 1                                    back to the dashboard
 
@@ -39,3 +41,8 @@ Contacts for wa and call come from the bridge app, which sends them to Termux th
 Termux:Tasker when you press Home, at most every 10 minutes. It needs, once:
   adb shell pm grant local.termuxhome android.permission.READ_CONTACTS
   adb shell pm grant local.termuxhome com.termux.permission.RUN_COMMAND
+
+The buttons need large copies of the font's icons. After changing the font, rebuild it
+from a "Nerd Font Mono" file (FILL in the script sets the icon size) and copy it over:
+  uv run --with fonttools ./build-font <font.ttf> large.ttf
+  scp large.ttf termux:.termux/font.ttf && ssh termux termux-reload-settings

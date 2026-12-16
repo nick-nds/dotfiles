@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Add large copies of a Nerd Font's icons: ./build-font <nerd-font-mono.ttf> <output.ttf>
+
+A terminal draws every character in one cell, which makes icons tiny. The copies keep
+the width of one cell but are drawn over three lines, upwards from the last one, because
+each line paints over what hangs down from the line above. home-buttons leaves the room.
+"""
+import sys
+
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+from fontTools.pens.boundsPen import BoundsPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
+
+LINES = 3
+FILL = 0.45  # of the three lines
+
+
+def large_code(code):
+    """Where the copy goes; home-buttons uses the same offsets."""
+    if 0xE000 <= code <= 0xF8FF:
+        return code + 0x100000
+    if 0xF0001 <= code <= 0xFFFFD:
+        return code + 0x10000
+    return None
+
+
+font = TTFont(sys.argv[1])
+glyphs, metrics = font.getGlyphSet(), font["hmtx"]
+ascent, descent = font["hhea"].ascent, font["hhea"].descent
+line = ascent - descent
+middle = descent + LINES * line / 2
+cell = metrics[font.getBestCmap()[ord("0")]][0]
+copies = {}
+for code, name in font.getBestCmap().items():
+    target = large_code(code)
+    if target is None:
+        continue
+    bounds = BoundsPen(glyphs)
+    glyphs[name].draw(bounds)
+    if bounds.bounds is None:
+        continue
+    left, bottom, right, top = bounds.bounds
+    scale = FILL * LINES * line / max(right - left, top - bottom)
+    outline, pen = DecomposingRecordingPen(glyphs), TTGlyphPen(None)
+    glyphs[name].draw(outline)
+    outline.replay(TransformPen(pen, (
+        scale, 0, 0, scale,
+        cell / 2 - scale * (left + right) / 2, middle - scale * (bottom + top) / 2)))
+    copies[target] = pen.glyph()
+
+for code, glyph in copies.items():
+    name = f"large{code:X}"
+    font["glyf"][name] = glyph
+    glyph.recalcBounds(font["glyf"])
+    metrics[name] = (cell, glyph.xMin)
+    for table in font["cmap"].tables:
+        if table.format == 12:
+            table.cmap[code] = name
+font.save(sys.argv[2])
+print(f"{len(copies)} large icons")
