@@ -782,15 +782,21 @@ tm("select-window", "-t", "home:home"); tm("resize-pane", "-t", "home:home.2", "
 tm("respawn-pane", "-k", "-t", "home:home.2"); tm("set", "-g", "@button_rows", "3"); time.sleep(1)
 top = int(tm("display", "-p", "-t", "home:home.2", "#{pane_top}")) + 1 # the bar is on top
 out = []
-for row in map(int, sys.argv[2:]):
-    open(sys.argv[1], "w").close()
+tm("new-window", "-d", "-t", "home:", "-n", "other", "home-prompt")
+for row in sys.argv[2:]:
+    if row == "other": tm("select-window", "-t", "home:=other"); time.sleep(1); row = 3
+    row = int(row)
+    open(sys.argv[1], "w").close(); open(os.environ["LOG"], "w").close()
     os.write(fd, b"\x1b[<0;6;%dM\x1b[<0;6;%dm" % (top + row + 1, top + row + 1)); time.sleep(0.6) # no double clicks
     keys = open(sys.argv[1], "rb").read()
-    out.append(("click" if re.search(rb"\[<0;\d+;\d+M", keys) else "") + ("+enter" if b"\r" in keys else "") or "-")
+    out.append(("click" if re.search(rb"\[<0;\d+;\d+M", keys) else "") + ("+enter" if b"\r" in keys else "")
+        + ("+keyboard" if "TermuxActivity" in open(os.environ["LOG"]).read() else "") or "-")
 print(" ".join(out))
 X
-check "taps: lines get Enter, icons only the tap, edges and the input nothing" "- click+enter - - - - - click" \
-    "$(tmux kill-window -t home:home; session; timeout 30 python3 "$CASE/tap.py" "$CASE/keys" 0 1 2 4 5 6 7 10)"
+stub am 'echo "am $*" >> "$LOG"'
+check "taps: lines get Enter, icons only the tap, the input and other windows the keyboard" \
+    "- click+enter - - +keyboard +keyboard +keyboard click click+keyboard" \
+    "$(tmux kill-window -t home:home; session; timeout 30 python3 "$CASE/tap.py" "$CASE/keys" 0 1 2 4 5 6 7 10 other)"
 tmux kill-server
 
 # --- pc
