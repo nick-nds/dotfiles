@@ -246,6 +246,9 @@ cat "$ROOT/commands/travel" > "$HOME/commands/travel"; chmod -x "$HOME/commands/
 PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" travel
 check "tasker: sets travel mode" travel "$(cat "$HOME_CACHE/mode" 2>/dev/null)"
 PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" arrived > /dev/null
+project=$("$ROOT/tasker/build" 'A/B')
+check "tasker: travel mode turns location on, and off again" "3 0" \
+    "$(grep -oE 'location_mode</Str><Str sr="arg2" ve="3">[0-9]' <<< "$project" | grep -oE '[0-9]$' | xargs)"
 check "tasker: passes on reaching home wifi" 1 "$(grep -c TRAVEL_OFF "$LOG")"
 
 # --- quick commands

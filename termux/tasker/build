@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Write the Tasker project for travel mode: ./build "<home wifi name>" > travel.prj.xml
+Several names are separated by "/".
 
 Tasker only flips settings and passes messages; decisions live in ~/commands/travel.
 The wifi name is an argument so that it stays out of the repository.
@@ -42,7 +43,7 @@ def wifi(name):  # "Wifi Connected" state
 
 
 GLOBAL, SECURE = 0, 1
-LOCATION_HIGH_ACCURACY = 3
+LOCATION_OFF, LOCATION_HIGH_ACCURACY = 0, 3
 
 
 def project(home_wifi):
@@ -50,7 +51,7 @@ def project(home_wifi):
         ("Travel on", intent("local.termuxhome.TRAVEL_ON"),
          [setting(GLOBAL, "low_power", 1), setting(SECURE, "location_mode", LOCATION_HIGH_ACCURACY), termux("travel")]),
         ("Travel off", intent("local.termuxhome.TRAVEL_OFF"),
-         [setting(GLOBAL, "low_power", 0), termux("off")]),
+         [setting(GLOBAL, "low_power", 0), setting(SECURE, "location_mode", LOCATION_OFF), termux("off")]),
         ("Home wifi", wifi(home_wifi), [termux("arrived")]),
     ]
     profiles = tasks = ""
