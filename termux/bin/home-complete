@@ -2,9 +2,44 @@
 # What Tab turns the typed text into:
 # home-complete <typed> <selected row's label> [its component].
 # A command's name comes first and the rest of its row with the next Tab.
+# home-complete --shell lists suggestions for $FZF_QUERY, a shell command after "$": what
+# to add, a tab, "@tab " and the whole new text. It must never run any part of the text.
 set -uo pipefail
+if [ "${1:-}" = --shell ]; then
+    [[ ${FZF_QUERY:-} =~ ^(\$\$?\ *)(.*)$ ]] || exit 0
+    text=${BASH_REMATCH[2]} before=${BASH_REMATCH[1]}
+    [[ $text =~ ([^][:space:]\|\;\&\(]|\\.)*$ ]]
+    word=${BASH_REMATCH[0]}
+    text=${text%"$word"}
+    before+=$text
+    word=${word//\\/} home='' kind=file
+    cd || exit 1 # where home-run starts
+    # shellcheck disable=SC2088 # the tilde as typed
+    if [[ $word == "~/"* ]]; then home=1 word=$HOME/${word#"~/"}; fi
+    if [[ $text =~ (^|[|\;\&\(])\ *$ && $word != */* ]]; then kind="command"; fi
+    if [ "$kind" = command ]; then
+        if [ "$word" ]; then compgen -c -- "$word"; fi
+    else
+        compgen -f -- "$word" | if [[ ${word##*/} == .* ]]; then cat; else grep -vE '(^|/)\.[^/]*$'; fi
+    fi | awk '!seen[$0]++ { print length($0) "\t" $0 }' | sort -n | head -n 100 | cut -f2- |
+        while IFS= read -r found; do
+            end=' '
+            if [ "$kind" = file ] && [ -d "$found" ]; then end=/; fi
+            printf -v quoted %q "$found"
+            if [ "$home" ]; then quoted="~${quoted#"$(printf %q "$HOME")"}"; fi
+            printf '%s\t@tab %s%s%s\n' "${found##*/}${end% }" "$before" "$quoted" "$end"
+        done
+    exit 0
+fi
 typed=$1 label=$2
 if [ -z "$typed" ]; then exit; fi
+if [[ ${3:-} == '@tab '* ]]; then
+    filled=${3#@tab } filled=${filled% }
+    if [[ $filled != */ ]]; then filled+=' '; fi # fzf cuts the space off
+    printf %s "$filled"
+    exit
+fi
+if [[ $typed == \$* ]]; then printf %s "$typed"; exit; fi
 if [[ ${3:-} == @* ]]; then label=; fi # still a log line: the matches are not there yet
 
 command_for() { # the command that is, or starts with, the typed text

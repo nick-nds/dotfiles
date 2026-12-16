@@ -52,6 +52,6 @@ matches=$(text=$2 awk -F '\t' -v command="$1" '
 [ "$matches" ] || exit 1
 if [ ! "$all" ] && [[ $matches == *$'\n'* ]]; then
     matches=$(fzf --delimiter '\t' --with-nth '{3}  {1}' --layout reverse --no-info \
-        --prompt 'which? ' --color "${HOME_FZF_COLORS:-dark}" <<< "$matches") || exit 130
+        --bind f12:accept --prompt 'which? ' --color "${HOME_FZF_COLORS:-dark}" <<< "$matches") || exit 130
 fi
 cut -f1,2 <<< "$matches"

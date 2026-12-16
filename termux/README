@@ -33,6 +33,11 @@ On the phone:
   buttons                                  edit the icon buttons:
                                            ~/.config/home/buttons, on the phone only.
                                            With more than nine, an arrow turns the page
+  $ <shell command>                        run it and show the end of its output; tap "stop"
+                                           if it does not end. The log keeps the command.
+                                           Tab or a tap fills in a suggestion; Enter runs
+                                           exactly what is in the input
+  $$ <shell command>                       the same in a window, for programs such as htop
   clear-log                                empty the log; its lines stay in the archive
   Tab                                      complete: wa mo<Tab> becomes wa Mom
   ctrl-t                                   new zsh window; exit returns to the dashboard
@@ -51,8 +56,7 @@ the result in the log. These lines in the script change that:
   # Needs screen   it may ask something on the screen, so it runs in front
 The second line of the script, "# What it does: name <argument>", is the hint in the input.
 home-log add step <name> <text> logs a step along the way.
-A shell command on a button runs in the background too. One that needs the screen gets a
-window of its own: tmux new-window htop
+A button can hold a shell command too. One that needs the screen starts with $$: $$ htop
 
 Travel mode needs Tasker and the Termux:Tasker add-on (F-Droid):
   ./tasker/build "<home wifi name>" > travel.prj.xml    then import it as a project

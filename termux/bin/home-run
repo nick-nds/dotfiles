@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 # Run what was chosen in the prompt and log how it went: home-run <label> <component>.
-# The component is package/activity, "!command text" or "$ shell command".
+# The component is package/activity, "!command text", "$ shell command" or "$$ shell
+# command" for one that needs a window. Such a window runs: home-run --window <command>.
 set -uo pipefail
+if [ "${1:-}" = --window ]; then
+    trap : INT # Ctrl-C is for the command
+    bash -c "$2"
+    printf '\n\e[2mexit %s, press any key to close\e[m' "$?"
+    read -rsn 1
+    exit
+fi
 label=$1 component=$2
-export HOME_LOG_START=${EPOCHREALTIME/[.,]/} # for the steps a command logs itself
+cd || exit 1 # where the suggestions for shell commands look as well
+# HOME_RUN_START comes from the prompt, which then knows the id of this line in the log.
+export HOME_LOG_START=${HOME_RUN_START:-${EPOCHREALTIME/[.,]/}} # for a command's own steps
+unset HOME_RUN_START
 id=$HOME_LOG_START-$$
 
 record() { # state name text [detail]; uses $status and $again
@@ -38,7 +49,7 @@ run_open() { # name, command and arguments
     rm "$said"
     "$@" >&3 2>&1 3>&- 4<&-
     status=$?
-    output=$(cat <&4)
+    output=$(tail -c 20000 <&4 | tr -d '\0')
     if [ "$status" -ne 0 ]; then state=fail; fi
     output=${output:-$([ "$state" = ok ] && echo "done" || echo failed)}
     if [[ $output == *$'\n'* ]]; then record "$state" "$name" "${output##*$'\n'}" "$output"
@@ -66,6 +77,17 @@ run_private() { # name, command and arguments
     record "$state" "$name" "$result"
 }
 
+open_window() { # shell command
+    local name
+    read -r name _ <<< "$1"
+    status='' again=$component
+    if tmux new-window -t '=home:' -c "$HOME" -n "\$ $name" home-run --window "$1"; then
+        record ok "$name" "opened in a window"
+    else
+        record fail "$name" "could not open a window"
+    fi
+}
+
 case $component in
     '!'*)
         read -r name text <<< "${component:1}"
@@ -76,6 +98,7 @@ case $component in
         else
             run_private "$name" "$file" ${text:+"$text"}
         fi ;;
+    '$$ '*) open_window "${component:3}" ;;
     '$ '*) read -r name _ <<< "${component:2}"; run_open "$name" bash -c "${component:2}" ;;
     *) open_app ;;
 esac

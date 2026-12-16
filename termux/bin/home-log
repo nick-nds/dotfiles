@@ -5,6 +5,7 @@
 #                                                   itself; the result is printed as well
 #   rows | title [id] | show <id>                   for the prompt, newest row first
 #   get <id> <field number>                         one field of a line
+#   stop <id>                                       ends a running line's command
 #   clear                                           empties it
 # Lines are never deleted: what leaves the log goes to the archive, with the same fields.
 # Never pass typed text here: it may be a private message.
@@ -39,6 +40,10 @@ unfinished() { # [component]; prints the ids whose commands are still running
         while IFS= read -r id; do
             if grep -qsa home-run "/proc/${id##*-}/cmdline"; then echo "$id"; fi
         done
+}
+
+stop() { # id; the prompt gives every command a session of its own, so this ends all of it
+    unfinished | grep -qxF -- "$1" && kill -- "-${1##*-}" && sleep 0.2 && home-redraw log
 }
 
 move_to_archive() { # reads lines; call with the lock held, and only then take them out
@@ -154,8 +159,12 @@ title() { # [id]; fills the top edge of the box
 }
 
 show() { # id; the rows are bottom up, like everything in the prompt
-    local text detail status duration facts='' width=$((${FZF_COLUMNS:-$(tput cols)} - 6))
+    local text detail status duration facts='' running='' width=$((${FZF_COLUMNS:-$(tput cols)} - 6))
     text=$(get "$1" 5) detail=$(get "$1" 9) status=$(get "$1" 7) duration=$(get "$1" 6)
+    if [[ $detail == "$text" || $detail == *$'\n'"$text" ]]; then text=; fi # its last line
+    if [ "$(get "$1" 3)" = run ]; then
+        if unfinished | grep -qxF -- "$1"; then running=1 text=running; else text=stopped; fi
+    fi
     if [ "$status" ]; then facts="exit $status"; fi
     if [ "$duration" ]; then facts+="${facts:+, }took $duration"; fi
     {
@@ -165,8 +174,9 @@ show() { # id; the rows are bottom up, like everything in the prompt
         if [ "$facts" ]; then printf '%s%s%s\t\n' "$dim" "$facts" "$reset"; fi
         if [ "$(get "$1" 1)" ]; then
             printf '\t\n'
-            if [ "$(get "$1" 8)" ]; then printf '%srun again%s\t@again %s\n' "$action" "$reset" "$1"; fi
-            printf '%scopy%s\t@copy %s\n' "$action" "$reset" "$1"
+            if [ "$running" ]; then printf '%sstop%s\t@stop %s\n' "$action" "$reset" "$1"
+            elif [ "$(get "$1" 8)" ]; then printf '%srun again%s\t@again %s\n' "$action" "$reset" "$1"; fi
+            [ "$running" ] || printf '%scopy%s\t@copy %s\n' "$action" "$reset" "$1"
         fi
         printf '%sclose%s\t@close\n' "$dim" "$reset"
     } | tac
@@ -181,6 +191,7 @@ case ${1:-} in
     title) title "${2:-}" ;;
     show) show "$2" ;;
     get) get "$2" "$3" ;;
+    stop) stop "$2" ;;
     clear) clear_log ;;
     *) echo "see the top of $0" >&2; exit 1 ;;
 esac

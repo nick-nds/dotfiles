@@ -179,6 +179,8 @@ command_file quiet ''; home-run quiet '!quiet'
 check "run: silence is done" "ok|quiet|done" "$(logged)"
 home-run 'echo' '$ echo  torch   $((1 + 1))'
 check "run: a shell command from a button" 'ok|echo|torch 2 $ echo  torch   $((1 + 1))' "$(logged) $(logged 8)"
+(cd / && home-run x '$ pwd')
+check "run: shell commands start in the home folder" "ok|pwd|$HOME" "$(logged)"
 home-run x '$ nonsense-command'
 check "run: its mistakes are shown" "fail 127 1" "$(logged 3) $(logged 7) $(logged 5 | grep -c 'not found')"
 command_file slow 'echo started >> "$LOG"; sleep 1'
@@ -532,8 +534,8 @@ check "update: typing shows the matches" "change-list-label( matches )+reload-sy
     "$(FZF_QUERY=re FZF_LIST_LABEL=' log ' does change)"
 check "update: more typing leaves them there" "change-input-label: run " "$(FZF_QUERY=red FZF_LIST_LABEL=' matches ' does change)"
 check "update: clearing brings the log back" "$log_list" "$(FZF_LIST_LABEL=' matches ' does change)"
-check "update: a new log line shows at once, but not over matches or details" "$log_list|change-input-label: run |change-input-label: run " \
-    "$(does log)|$(FZF_QUERY=re FZF_LIST_LABEL=' matches ' does log)|$(HOME_VIEW=5-5 does log)"
+check "update: a new log line shows at once, but not over matches" "$log_list|change-input-label: run " \
+    "$(does log)|$(FZF_QUERY=re FZF_LIST_LABEL=' matches ' does log)"
 check "update: a new app list only matters to the matches" "change-input-label: run |1" \
     "$(does list)|$(FZF_QUERY=re FZF_LIST_LABEL=' matches ' does list | grep -c 'reload-sync(cat')"
 check "update: details of a line" "transform-list-label(home-log title 5-5)+reload-sync(home-log show 5-5)+change-input-label: run " "$(HOME_VIEW=5-5 does start)"
@@ -598,6 +600,66 @@ check "tab: before the matches are there it ignores the log line" "mo|wa ||" \
 check "tab: no match keeps what was typed" "wa mom hello|" "$(home-complete 'wa mom hello' '')|"
 check "tab: odd characters survive" "Joe's \"App\" & Co |" "$(home-complete joe "Joe's \"App\" & Co")|"
 check "tab: a completed name still takes a message" "+919000000002${T}hi" "$(home-lookup wa 'Asha Rao 0002 hi')"
+
+# --- shell commands in the input
+export FZF_COLUMNS=65
+run_setup; home-redraw list 2> /dev/null; printf 'Lsapp\tls/.A\tx\n' > "$HOME_CACHE/apps.tsv"; home-redraw list
+does() { home-prompt --update "$1" | colourless; }
+check "shell: typing \$ shows suggestions, without fuzzy search" "disable-search+change-list-label( shell )+reload-sync(home-complete --shell)+ run 1" \
+    "$(FZF_QUERY='$' FZF_LIST_LABEL=' log ' does change | sed 's/change-input-label://; s/ run .*/ run/') $(FZF_QUERY='$' does change | grep -c '\$\$ opens a window')"
+check "shell: more typing only updates them" "reload-sync(home-complete --shell)+" "$(FZF_QUERY='$ ls' FZF_LIST_LABEL=' shell ' does change | sed 's/change-input.*//')"
+check "shell: a new log line does not disturb them" "" "$(FZF_QUERY='$ ls' FZF_LIST_LABEL=' shell ' does log | sed 's/change-input.*//')"
+check "shell: without the \$ the matches are back" 1 "$(FZF_QUERY='ls' FZF_LIST_LABEL=' shell ' does change | grep -c '^enable-search+.*reload-sync(cat')"
+check "shell: and the log after clearing" 1 "$(FZF_LIST_LABEL=' shell ' does change | grep -c '^enable-search+.*reload-sync(home-log rows)')"
+check "shell: open details follow the log, so that output appears" 1 "$(HOME_VIEW=5-5 does log | grep -c 'reload-sync(home-log show 5-5)')"
+stub setsid 'exec "$@"'
+rounds '$ echo  one; echo "two  \\\\ three"|Lsapp\tls/.A' "|close\t@close"
+check "shell: what was typed runs, not what matches" 'ok|echo|two  \\ three $ echo  one; echo "two  \\ three" 0' "$(logged) $(home-log get "$(tail -n 1 "$HOME_CACHE/log" | cut -f1)" 8) $(calls am)"
+check "shell: its output opens by itself" "view= page=0|view=$(tail -n 1 "$HOME_CACHE/log" | cut -f1) page=0" "$(grep ^view "$LOG" | head -n 2 | paste -sd'|')"
+id=$(tail -n 1 "$HOME_CACHE/log" | cut -f1)
+check "shell: the output is shown once, whole" 'one|two  \ three|exit 0, took' "$(home-log show "$id" | colourless | tac | cut -f1 | head -n 3 | paste -sd'|' | sed 's/ [0-9.]*s$//')"
+rounds '$|x' '$$ |x' "|close\t@close"
+check "shell: an empty one does nothing" "$id" "$(tail -n 1 "$HOME_CACHE/log" | cut -f1)"
+stub tmux 'echo "tmux [$(printf "%s|" "$@")]" >> "$LOG"'
+: > "$LOG"; home-run 'x' '$$ top -d "5 5"'
+check "shell: \$\$ opens a window of its own" "[new-window|-t|=home:|-c|$HOME|-n|\$ top|home-run|--window|top -d \"5 5\"|]" "$(grep new-window "$LOG" | cut -d' ' -f2-)"
+check "shell: which is logged and can be run again" 'ok|top|opened in a window $$ top -d "5 5"' "$(logged) $(logged 8)"
+check "shell: the window stays until a key is pressed" "hi|exit 3, press any key to close" "$(home-run --window 'echo hi; exit 3' <<< x | colourless | grep . | paste -sd'|')"
+home-run x '$ head -c 300000 /dev/zero | tr "\0" a; echo; echo end' 2> /dev/null
+check "shell: huge output keeps its end" "end 2000" "$(logged 5) $(home-log get "$(tail -n 1 "$HOME_CACHE/log" | cut -f1)" 9 | wc -m)"
+# a command that does not end by itself
+/usr/bin/setsid home-run x '$ sleep 61.5; echo never' & sleep 0.7
+id=$(tail -n 1 "$HOME_CACHE/log" | cut -f1)
+check "shell: a running line offers to stop it" "running||stop|close @stop $id" \
+    "$(home-log show "$id" | colourless | tac | cut -f1 | paste -sd'|') $(home-log show "$id" | cut -f2 | grep stop)"
+home-log stop "$id"; sleep 0.3
+check "shell: stop ends it and what it started" "stopped 0" "$(log_rows | head -n 1 | grep -o stopped) $(pgrep -fc '^sleep 61.5$')"
+check "shell: only a running line can be stopped" 1 "$(home-log stop 5-$$ > /dev/null 2>&1; echo $?)"
+
+mkdir -p "$HOME/notes/old" "$CASE/elsewhere"; touch "$HOME/notes/a b.txt" "$HOME/notes/zed" "$HOME/.hidden" "$HOME/\$(touch pwned)"
+stub zqtool ''; stub zqtool-long ''
+fills() { FZF_QUERY=$1 home-complete --shell | cut -f2 | sed 's/^@tab //' | paste -sd'|'; }
+check "shell tab: commands, the shortest first" "\$ zqtool |\$ zqtool-long " "$(fills '$ zqt')"
+check "shell tab: also after a pipe, and for a window" "\$ ls | zqtool |\$ ls | zqtool-long  \$\$ zqtool-long " "$(fills '$ ls | zqt') $(fills '$$ zqtool-')"
+check "shell tab: files, folders ready to go on" "\$ cat notes/ \$ cat notes/old/|\$ cat notes/zed |\$ cat notes/a\ b.txt " "$(fills '$ cat no') $(fills '$ cat notes/')"
+check "shell tab: names with spaces, and the home folder" "\$ cat notes/a\ b.txt |\$ cat ~/notes/zed " "$(fills '$ cat notes/a\ b')|$(fills '$ cat ~/notes/z')"
+check "shell tab: hidden files only when asked for" "0 1" "$(fills '$ cat ' | grep -c hidden) $(fills '$ cat .hi' | grep -c hidden)"
+check "shell tab: nothing typed yet gives nothing" "" "$(fills '$')$(fills '$ ')$(fills '$ ls | ')"
+: > "$LOG"; fills '$ cat $(touch '"$HOME"'/pwned2)' > /dev/null; fills '$ cat `touch '"$HOME"'/pwned2` ' > /dev/null
+check "shell tab: suggesting never runs anything" "no" "$([ -e "$HOME/pwned2" ] && echo yes || echo no)"
+check "shell tab: a strange file name is made harmless" 1 "$(fills '$ cat ' | grep -cF 'cat \$\(touch\ pwned\)')"
+check "shell tab: it shows only the new part" "zqtool" "$(FZF_QUERY='$ ls | zqt' home-complete --shell | head -n 1 | cut -f1)"
+check "shell tab: filling in, or keeping what was typed" '$ zqtool |$ zq |' \
+    "$(home-complete '$ zqt' zqtool '@tab $ zqtool ')|$(home-complete '$ zq ' '' '')|"
+check "shell tab: the space after it, which fzf cuts off, is put back, but not after a folder" '$ zqtool |$ ls notes/|' \
+    "$(home-complete '$ zqt' zqtool '@tab $ zqtool')|$(home-complete '$ ls no' notes/ '@tab $ ls notes/')|"
+# a suggestion that is still in the list must never be run
+from_log 'red' 'zqtool\t@tab $ zqtool ' '^Lsapp'; : > "$LOG"; home-prompt --once
+from_log '' 'zqtool\t@tab $ zqtool ' x; home-prompt --once
+check "shell tab: a suggestion left behind is not run" "1 0" "$(calls am) $(grep -c zqtool "$HOME_CACHE/log")"
+check "shell tab: a tap fills it in, and picks anything else" '1 1 1' \
+    "$(grep -c "f12:" "$ROOT/bin/home-prompt") $(grep -c "f12:accept" "$ROOT/bin/home-lookup") $(grep -c "send-keys -t = F12" "$ROOT/tmux.conf")"
+unset FZF_COLUMNS
 
 # --- app info and uninstall
 quick_setup
@@ -808,13 +870,13 @@ for row in sys.argv[2:]:
     open(sys.argv[1], "w").close(); open(os.environ["LOG"], "w").close()
     os.write(fd, b"\x1b[<0;6;%dM\x1b[<0;6;%dm" % (top + row + 1, top + row + 1)); time.sleep(0.6) # no double clicks
     keys = open(sys.argv[1], "rb").read()
-    out.append(("click" if re.search(rb"\[<0;\d+;\d+M", keys) else "") + ("+enter" if b"\r" in keys else "")
+    out.append(("click" if re.search(rb"\[<0;\d+;\d+M", keys) else "") + ("+pick" if b"\x1b[24~" in keys else "") + ("+enter" if b"\r" in keys else "")
         + ("+keyboard" if "TermuxActivity" in open(os.environ["LOG"]).read() else "") or "-")
 print(" ".join(out))
 X
 stub am 'echo "am $*" >> "$LOG"'
-check "taps: lines get Enter, icons only the tap, the input and other windows the keyboard" \
-    "- click+enter - - +keyboard +keyboard +keyboard click click+keyboard" \
+check "taps: lines are picked, icons only the tap, the input and other windows the keyboard" \
+    "- click+pick - - +keyboard +keyboard +keyboard click click+keyboard" \
     "$(tmux kill-window -t home:home; session; timeout 30 python3 "$CASE/tap.py" "$CASE/keys" 0 1 2 4 5 6 7 10 other)"
 tmux kill-server
 

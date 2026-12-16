@@ -24,8 +24,12 @@ needs_text() { # command name
 choose() { # typed-text row
     local verb text label component typed
     IFS=$'\t' read -r label component _ <<< "$2"
+    if [[ $1 =~ ^(\$\$?)\ *([^ $].*)?$ ]]; then # a shell command, never what happens to match
+        [ -z "${BASH_REMATCH[2]}" ] || printf '%s\t%s\n' "$1" "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+        return
+    fi
     if [ -z "$1" ]; then # only a log line can be picked without typing
-        if [[ $component == @* ]]; then printf '%s\t%s\n' "$label" "$component"; fi
+        if [[ $component == @* && $component != '@tab '* ]]; then printf '%s\t%s\n' "$label" "$component"; fi
         return
     fi
     if [[ -z $component || $component == @* ]]; then # Enter was faster than the matches
@@ -108,21 +112,25 @@ update() { # start|change|log|list|resize
     local want=log shown=log hint fill
     if [ "${HOME_VIEW:-}" ]; then want=details; fi
     if [ "${FZF_QUERY:-}" ]; then want=matches; fi
-    if [[ ${FZF_LIST_LABEL:-} == *' matches '* ]]; then shown=matches; fi
+    if [[ ${FZF_QUERY:-} == \$* ]]; then want=shell; fi
+    case ${FZF_LIST_LABEL:-} in *' matches '*) shown=matches ;; *' shell '*) shown=shell ;; esac
+    if [ "$shown" = shell ] && [ "$want" != shell ]; then printf 'enable-search+'; fi
     case $want in
         matches)
             if [ "$shown" != matches ] || [ "$1" = list ]; then
                 printf 'change-list-label( matches )+reload-sync(cat "%s")+' "$cache/list"
             fi ;;
+        shell)
+            if [ "$shown" != shell ]; then printf 'disable-search+change-list-label( shell )+'; fi
+            if [ "$1" = change ]; then printf 'reload-sync(home-complete --shell)+'; fi ;;
         *)
-            if [ "$shown" = matches ] || [ "$1" = start ] || [ "$1" = resize ] ||
-                { [ "$1" = log ] && [ "$want" = log ]; }; then
+            if [ "$shown" != log ] || [[ $1 =~ ^(start|resize|log)$ ]]; then
                 if [ "$want" = log ]; then printf 'transform-list-label(home-log title)+reload-sync(home-log rows)+'
                 else printf 'transform-list-label(home-log title %s)+reload-sync(home-log show %s)+' "$HOME_VIEW" "$HOME_VIEW"; fi
             fi ;;
     esac
     if [ "$1" = resize ]; then printf 'transform-header(home-buttons --draw)+'; fi
-    hint=$(arguments "${FZF_QUERY:-}")
+    if [ "$want" = shell ]; then hint='Tab completes, $$ opens a window'; else hint=$(arguments "${FZF_QUERY:-}"); fi
     if [ "$hint" ]; then
         printf -v fill '%*s' "$((FZF_COLUMNS - 11 - ${#hint}))" ''
         hint=$(printf '\e[38;2;80;73;69m%s \e[38;2;146;131;116m%s \e[m' "${fill// /─}" "$hint")
@@ -136,12 +144,13 @@ case ${1:-} in
     --update) update "$2"; exit ;;
 esac
 
-start() { # label component
-    local name=${2%% *}
+start() { # label component; the output of a shell command opens by itself
+    local name=${2%% *} now=${EPOCHREALTIME/[.,]/}
     if [ "$once" ] || grep -qs '^# Needs screen' "$HOME/commands/${name#!}"; then
         home-run "$1" "$2"
     else # in a session of its own, so that it survives this pane
-        setsid home-run "$1" "$2" < /dev/null > /dev/null 2>&1 &
+        HOME_RUN_START=$now setsid home-run "$1" "$2" < /dev/null > /dev/null 2>&1 &
+        if [ "$name" = '$' ]; then view=$now-$!; fi
     fi
 }
 
@@ -163,6 +172,7 @@ while true; do
         --bind 'click-header:become(home-buttons --at $FZF_CLICK_HEADER_LINE $FZF_CLICK_HEADER_COLUMN)' \
         --bind 'scroll-up:offset-up,scroll-down:offset-down' \
         --bind 'enter:transform([ -z "$FZF_QUERY" ] && [ -z {2} ] || echo accept)' \
+        --bind 'f12:transform:case "$FZF_QUERY" in "$"*) echo "trigger(tab)" ;; *) echo "trigger(enter)" ;; esac' \
         --bind 'tab:transform-query(home-complete {q} {1} {2})' \
         --bind 'ctrl-t:execute-silent(tmux new-window zsh)' < /dev/null)
     status=$?
@@ -177,6 +187,7 @@ while true; do
         @close) ;;
         '@copy '*) for field in 2 4 5 9; do home-log get "$opened" "$field"; echo; done | grep . |
             setsid termux-clipboard-set > /dev/null 2>&1 & ;;
+        '@stop '*) home-log stop "$opened" ;;
         '@again '*) start "$(home-log get "$opened" 4)" "$(home-log get "$opened" 8)" ;;
         @*) view=${component#@} ;;
         *) start "$label" "$component" ;;
