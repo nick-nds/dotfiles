@@ -18,6 +18,7 @@ On the phone:
   uninstall <app>                          Android's uninstall question
   buttons                                  edit the icon buttons under the list:
                                            ~/.config/home/buttons, on the phone only
+  Tab                                      complete: wa mo<Tab> becomes wa Mom
   ctrl-t                                   new zsh window; exit returns to the dashboard
   C-a 1                                    back to the dashboard
 

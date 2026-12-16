@@ -351,6 +351,21 @@ check "prompt: Enter before the list has loaded still counts" "search_query=earl
 enter 'red' 'Reddit'; home-prompt --once
 check "apps still open" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
 
+# --- completion with Tab
+check "tab: fills in the selected row, ready for more text" "wa Asha Rao 0002 |" "$(home-complete 'wa ash' 'wa Asha Rao 0002')|"
+check "tab: a name alone gets its command" "wa Mom |" "$(home-complete mom 'wa Mom')|"
+check "tab: an app" "Reddit |" "$(home-complete red Reddit)|"
+check "tab: a command name first, not the first row below it" "uninstall |uninstall |wa |" \
+    "$(home-complete uni 'uninstall Reddit')|$(home-complete uninstall 'uninstall Reddit')|$(home-complete wa 'wa Mom')|"
+check "tab: the start of a command beats a name that only contains it" "uninstall |" "$(home-complete uni 'wa Universe Cook')|"
+check "tab: an app that starts that way beats the command" "Camera |" "$(home-complete ca Camera)|"
+check "tab: one letter is too little for a command" "wa Universe Cook |" "$(home-complete u 'wa Universe Cook')|"
+check "tab: then the row" "uninstall Reddit |" "$(home-complete 'uninstall ' 'uninstall Reddit')|"
+check "tab: commands without rows" "yt |" "$(home-complete yt 'Type Yet')|"
+check "tab: no match keeps what was typed" "wa mom hello|" "$(home-complete 'wa mom hello' '')|"
+check "tab: odd characters survive" "Joe's \"App\" & Co |" "$(home-complete joe "Joe's \"App\" & Co")|"
+check "tab: a completed name still takes a message" "+919000000002${T}hi" "$(home-lookup wa 'Asha Rao 0002 hi')"
+
 # --- app info and uninstall
 quick_setup
 installed com.reddit/.M /data/app/reddit.apk com.reddit/a.b.Second /data/app/reddit.apk \

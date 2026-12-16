@@ -118,6 +118,7 @@ while true; do
         --footer "$(home-buttons --draw)" \
         --bind 'resize:transform-footer(home-buttons --draw)' \
         --bind 'click-footer:become(home-buttons --at $FZF_CLICK_FOOTER_LINE $FZF_CLICK_FOOTER_COLUMN)' \
+        --bind 'tab:transform-query(home-complete {q} {1})' \
         --bind 'ctrl-t:execute-silent(tmux new-window zsh)'
         exit "${PIPESTATUS[1]}") # a quick Enter can end fzf before rows is done
     status=$?
