@@ -351,6 +351,30 @@ check "prompt: Enter before the list has loaded still counts" "search_query=earl
 enter 'red' 'Reddit'; home-prompt --once
 check "apps still open" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
 
+# --- app info and uninstall
+quick_setup
+installed com.reddit/.M /data/app/reddit.apk com.reddit/a.b.Second /data/app/reddit.apk \
+    com.joe/.Main /data/app/joe.apk org.joe/.Main /system/app/joe.apk com.termux/.app.T /data/app/termux.apk
+home-apps
+check "apps: one info row per app, same names told apart" \
+    "info Joe's \"App\" & Co (com.joe);info Joe's \"App\" & Co (org.joe);info Reddit;" \
+    "$(home-prompt --rows | cut -f1 | grep -E '^info (Joe|Reddit)' | sort | tr '\n' ';')"
+check "apps: no uninstall row for built-in apps or Termux itself" "!uninstall com.joe;!uninstall com.reddit;" \
+    "$(home-prompt --rows | cut -f2 | grep '^!uninstall' | sort | tr '\n' ';')"
+enter 'info red' 'info Reddit'; home-prompt --once
+check "info: opens the app's settings page" \
+    "am [start] [-a] [android.settings.APPLICATION_DETAILS_SETTINGS] [-d] [package:com.reddit]" "$(sent)"
+enter 'uninstall red' '!uninstall com.reddit'; home-prompt --once
+check "uninstall: opens Android's own question" \
+    "am [start] [-a] [android.intent.action.DELETE] [-d] [package:com.reddit]" "$(sent)"
+check "uninstall: never moves up the list" 0 "$(grep -c uninstall "$HOME_CACHE/opens")"
+: > "$LOG"; enter 'uninstall nothing' ''; out=$(home-prompt --once)
+check "uninstall: an unknown app opens nothing" "no app called nothing 0" "$out $(calls am)"
+enter 'uninstall nothing' 'info Reddit'; out=$(home-prompt --once)
+check "uninstall: never acts on a row of another command" "no app called nothing 0" "$out $(calls am)"
+stub am 'echo "Error: refused"'; enter 'info red' 'info Reddit'
+check "info: a refusal is reported" "could not open com.reddit" "$(home-prompt --once)"
+
 # --- installed apps appear without restarting the prompt
 setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps
 stub curl 'echo "curl $*" >> "$LOG"'

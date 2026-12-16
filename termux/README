@@ -14,6 +14,8 @@ On the phone:
   wa <name> [message]                      open a WhatsApp chat; you tap send
   call <name>                              fill in the dialer; you tap call
   yt <search>, r <subreddit>               YouTube results, a subreddit
+  info <app>                               Android's App info page
+  uninstall <app>                          Android's uninstall question
   ctrl-t                                   new zsh window; exit returns to the dashboard
   C-a 1                                    back to the dashboard
 

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Open Android's App info page: info <app>
+# Needs text
+# The prompt's rows pass the package name.
+set -uo pipefail
+if ! cut -f2 "${HOME_CACHE:-$HOME/.cache/home}/apps.tsv" | cut -d/ -f1 | grep -qxF -- "$1"; then
+    echo "no app called $1"
+    exit 1
+fi
+if ! reply=$(am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$1" 2>&1) ||
+    grep -q '^Error' <<< "$reply"; then
+    echo "could not open $1"
+    exit 1
+fi

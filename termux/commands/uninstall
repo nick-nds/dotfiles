@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Ask Android to remove an app: uninstall <app>. Android asks you to confirm.
+# Needs text
+# The prompt's rows pass the package name.
+set -uo pipefail
+if ! cut -f2 "${HOME_CACHE:-$HOME/.cache/home}/apps.tsv" | cut -d/ -f1 | grep -qxF -- "$1"; then
+    echo "no app called $1"
+    exit 1
+fi
+if ! reply=$(am start -a android.intent.action.DELETE -d "package:$1" 2>&1) ||
+    grep -q '^Error' <<< "$reply"; then
+    echo "could not open $1"
+    exit 1
+fi
