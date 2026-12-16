@@ -55,6 +55,11 @@ refresh_weather() {
     fi
 }
 
+refresh_pc() { # only on a phone that is set up for the power command
+    if grep -qsE '^[[:space:]]*Host[[:space:]](.*[[:space:]])?pi-power([[:space:]]|$)' "$HOME/.ssh/config"; then home-pc > /dev/null; fi
+}
+
+refresh_pc # first: the others can be slow, and its button would show an old state
 refresh_battery
 refresh_counts
 refresh_weather

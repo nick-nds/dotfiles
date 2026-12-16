@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Runs on the Raspberry Pi as the only command the phone's key may use: says whether the
+PC is awake ("state") or wakes it ("wake"). ~/.config/pc-power holds the PC's MAC address
+and IP address, one per line."""
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def packet(mac):
+    if not re.fullmatch(r"([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac):
+        raise ValueError(f"not a MAC address: {mac}")
+    return b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+
+
+def main(word):
+    if word not in ("state", "wake"):
+        print("not allowed")
+        return 2
+    mac, address = (Path.home() / ".config/pc-power").read_text().split()
+    if word == "state":
+        ping = subprocess.run(["ping", "-c", "2", "-W", "1", address], stdout=subprocess.DEVNULL)
+        if ping.returncode > 1:  # the Pi's own trouble says nothing about the PC
+            return 1
+        print("asleep" if ping.returncode else "awake")
+        return 0
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for _ in range(3):
+            sender.sendto(packet(mac), ("255.255.255.255", 9))
+            time.sleep(0.5)
+    print("sent")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(os.environ.get("SSH_ORIGINAL_COMMAND", "")))

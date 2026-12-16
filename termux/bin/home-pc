@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Ask the Pi whether the PC is awake. Prints awake, asleep or unknown and keeps it for
+# the power button. Asleep can also mean switched off: the Pi only sees no answer.
+set -uo pipefail
+cache=${HOME_CACHE:-$HOME/.cache/home}
+redraw() {
+    curl -s -m 5 --unix-socket "$cache/prompt.sock" http://localhost \
+        -d 'transform-footer(home-buttons --draw)' > /dev/null
+}
+
+mkdir -p "$cache"
+before=$(find "$cache/pc" -mmin -5 -exec cat {} + 2>/dev/null)
+# the phone was asleep or the launcher closed: do not show the old answer while asking
+if [ -z "$before" ]; then redraw; fi
+state=$(timeout 10 ssh -n -o BatchMode=yes -o ConnectTimeout=5 pi-power state 2>/dev/null)
+case $state in awake | asleep) ;; *) state=unknown ;; esac
+echo "$state" > "$cache/pc.$$" && mv "$cache/pc.$$" "$cache/pc" # power may run at the same time
+if [ "$state" != "$before" ]; then redraw; fi
+echo "$state"

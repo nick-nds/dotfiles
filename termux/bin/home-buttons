@@ -7,6 +7,7 @@ set -uo pipefail
 file=$HOME/.config/home/buttons
 per_row=8
 height=4 # three lines and a gap
+cache=${HOME_CACHE:-$HOME/.cache/home}
 text_width() { wc -L <<< "$1"; }
 
 # The large copy of a font icon, made by build-font; fails for emoji and plain characters.
@@ -24,6 +25,15 @@ large_icon() {
     printf %b "\\U$code"
 }
 
+# The power button looks like the PC's state, from home-pc. An old answer may be wrong.
+power_look() { # sets icon and colour
+    case $(find "$cache/pc" -mmin -5 -exec cat {} + 2>/dev/null) in
+        awake) icon=$'\U000f0379' colour='#b8bb26' ;;
+        asleep) icon=$'\U000f0904' colour='#83a598' ;;
+        *) icon=$'\U000f0d90' colour='#928374' ;;
+    esac
+}
+
 icons=() icon_lines=() colours=() commands=()
 while read -r icon rest; do
     case $icon in '' | '#'*) continue ;; esac
@@ -31,6 +41,7 @@ while read -r icon rest; do
     if [[ $rest =~ ^(#[0-9a-fA-F]{6})[[:space:]]+(.*) ]]; then
         colour=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}
     fi
+    if [ "$rest" = power ]; then power_look; fi
     icon_line=2
     if large=$(large_icon "$icon"); then icon=$large icon_line=3; fi # it hangs upwards
     icons+=("$icon") icon_lines+=("$icon_line") colours+=("$colour") commands+=("$rest")

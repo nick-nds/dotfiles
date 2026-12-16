@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Ask for a fingerprint; succeeds only if it is accepted within 30 seconds.
+# Read the whole answer: Termux:API shows an error when it is cut off.
+answer=$(timeout 30 termux-fingerprint)
+[[ $answer == *'"AUTH_RESULT_SUCCESS"'* ]]

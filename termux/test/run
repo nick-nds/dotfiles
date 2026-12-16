@@ -443,6 +443,26 @@ check "buttons: none without a file" 0 "$(home-buttons --draw | wc -c)"
 check "buttons: every default one is valid" "" "$(awk '!/^#/ && NF && ($2 ~ /^#/ ? NF < 3 || $2 !~ /^#[0-9a-f]{6}$/ : NF < 2)' "$ROOT/buttons")"
 unset FZF_COLUMNS FZF_LINES
 
+# --- the power button shows the PC's state
+setup
+export FZF_COLUMNS=66 FZF_LINES=33
+button_file=$HOME/.config/home/buttons; mkdir -p "$HOME/.config/home" "$HOME_CACHE"
+stub tmux 'exit 0'
+printf 'X #123456 power\nP pc\n' > "$button_file"
+looks() { # state, minutes old; prints the two icons and how often the colour is used
+    echo "$1" > "$HOME_CACHE/pc"; touch -d "$2 minutes ago" "$HOME_CACHE/pc"
+    echo "$(plain | grep . | xargs) $(home-buttons --draw | grep -c "38;2;$3m")"
+}
+check "power button: awake" $'P \U00100379 3' "$(looks awake 0 '184;187;38')"
+check "power button: asleep" $'P \U00100904 3' "$(looks asleep 0 '131;165;152')"
+check "power button: unknown" $'P \U00100d90 3' "$(looks unknown 0 '146;131;116')"
+check "power button: an old answer is not shown as true" $'P \U00100d90 3' "$(looks awake 6 '146;131;116')"
+rm "$HOME_CACHE/pc"
+check "power button: unknown before the first answer" 3 "$(home-buttons --draw | grep -c '38;2;146;131;116m')"
+stub home-prompt 'exit 0'
+check "power button: a tap runs power" "power" "$(at 1 1 | cut -d'|' -f1)"
+unset FZF_COLUMNS FZF_LINES
+
 # --- installed apps appear without restarting the prompt
 setup; stub_labels; installed com.reddit/.M /data/reddit.apk; home-apps
 stub curl 'echo "curl $*" >> "$LOG"'
@@ -527,6 +547,123 @@ check "pc: no answer opens nothing" "fingerprint not accepted 0" "$(pc) $(calls 
 stub timeout 'echo "timeout $*" >> "$LOG"'
 pc > /dev/null
 check "pc: it stops waiting for a finger after 30 seconds" "timeout 30 termux-fingerprint" "$(grep ^timeout "$LOG")"
+
+# --- home-pc and power
+setup; mkdir -p "$HOME_CACHE"
+export SLEPT=$CASE/slept
+export READY=$CASE/ready # how many times the PC does not answer yet
+stub curl 'echo "curl $*" >> "$LOG"'
+stub sleep 'echo "sleep $*" >> "$LOG"'
+stub ssh 'echo "ssh ${*: -2}" >> "$LOG"
+case ${*: -2} in
+    *) case "$*" in *BatchMode=yes*) ;; *) echo "may ask" >> "$LOG" ;; esac ;;&
+    "pi-power state") if [ -s "$SLEPT" ]; then # how many more times the PC still answers
+            left=$(cat "$SLEPT"); echo $((left - 1)) > "$SLEPT"; [ "$left" -gt 0 ] || STATE=asleep
+        fi
+        printf "%s\n" "$STATE"; exit "${STATE_EXIT:-0}" ;;
+    "pi-power wake") echo sent; exit "${WAKE_EXIT:-0}" ;;
+    "pc-power ready") left=$(cat "$READY"); echo $((left - 1)) > "$READY"; [ "$left" -le 0 ] || exit 255 ;;
+    "pc-power sleep") echo "${STAYS:-0}" > "$SLEPT"; exit "${SLEEP_EXIT:-0}" ;;
+esac'
+export STATE=awake
+check "home-pc: awake" "awake awake" "$(home-pc) $(cat "$HOME_CACHE/pc")"
+: > "$LOG"; home-pc > /dev/null
+check "home-pc: the same answer does not redraw" 0 "$(calls curl)"
+STATE=asleep
+check "home-pc: asleep" "asleep asleep" "$(home-pc) $(cat "$HOME_CACHE/pc")"
+check "home-pc: a new answer redraws the buttons once" 1 "$(grep -c 'prompt.sock.*transform-footer(home-buttons --draw)' "$LOG")"
+touch -d '6 minutes ago' "$HOME_CACHE/pc"; : > "$LOG"; home-pc > /dev/null
+check "home-pc: after a pause it redraws before and after asking" "curl ssh curl" "$(cut -d' ' -f1 "$LOG" | xargs)"
+check "home-pc: an unreachable Pi is unknown" "unknown unknown" "$(STATE='' STATE_EXIT=255 home-pc) $(cat "$HOME_CACHE/pc")"
+check "home-pc: an empty answer is unknown" unknown "$(STATE='' home-pc)"
+check "home-pc: nonsense is unknown" unknown "$(STATE='hello awake' home-pc)"
+
+stub termux-battery-status 'echo termux-battery-status >> "$LOG"; exit 1'
+: > "$LOG"; home-refresh
+check "refresh: without the setup nothing is asked over ssh" 0 "$(calls ssh)"
+mkdir -p "$HOME/.ssh"; printf 'Host pi-power\n  User someone\n' > "$HOME/.ssh/config"; home-refresh
+check "refresh: the PC's state is asked once" 1 "$(calls 'ssh pi-power state')"
+
+printf '  Host pc pi-power \n' > "$HOME/.ssh/config"; : > "$LOG"; home-refresh
+check "refresh: the PC comes before slower values, however the host is written" "ssh termux-battery-status" \
+    "$(cut -d' ' -f1 "$LOG" | grep -v curl | xargs)"
+printf 'Host not-pi-power\n' > "$HOME/.ssh/config"; : > "$LOG"; home-refresh
+check "refresh: another host does not count" 0 "$(calls ssh)"
+
+finger() { stub termux-fingerprint "echo finger >> \"\$LOG\"; echo '{\"auth_result\": \"AUTH_RESULT_$1\"}'"; }
+power() { : > "$LOG"; : > "$SLEPT"; echo "${FAILS:-0}" > "$READY"; bash "$ROOT/commands/power" 2> /dev/null; }
+asked() { grep -c "^ssh $1\$" "$LOG"; }
+finger SUCCESS; STATE=asleep
+check "power: asleep, the Pi wakes it, no finger needed" "the PC is awake 1 0 0" \
+    "$(power) $(asked 'pi-power wake') $(calls finger) $(asked 'pc-power sleep')"
+check "power: the icon is brought up to date after waking" 2 "$(asked 'pi-power state')"
+check "power: ssh never stops to ask something" 0 "$(calls 'may ask')"
+check "power: it waits until the PC answers the phone" "the PC is awake 4" "$(FAILS=3 power) $(asked 'pc-power ready')"
+check "power: it gives up after 8 tries" "no answer from the PC 8" "$(FAILS=99 power) $(asked 'pc-power ready')"
+check "power: a failing Pi is reported" "the Pi could not send the signal 0" \
+    "$(WAKE_EXIT=1 power) $(asked 'pc-power ready')"
+STATE=awake
+check "power: awake, a finger puts it to sleep" "the PC is asleep 1 1 0" \
+    "$(power) $(calls finger) $(asked 'pc-power sleep') $(asked 'pi-power wake')"
+check "power: the icon already shows it when the prompt returns" asleep "$(cat "$HOME_CACHE/pc")"
+check "power: it waits until the PC is really asleep" "the PC is asleep 4" "$(STAYS=2 power) $(asked 'pi-power state')"
+check "power: a PC that does not go to sleep is reported" "the PC is still awake 6" "$(STAYS=99 power) $(asked 'pi-power state')"
+check "power: a PC that cannot be reached is reported" "could not put the PC to sleep" "$(SLEEP_EXIT=255 power)"
+finger FAILURE
+check "power: without the finger it stays awake" "fingerprint not accepted 0" "$(power) $(asked 'pc-power sleep')"
+STATE=''
+check "power: an unknown state does nothing" "no answer from the Pi; check Tailscale, or run: ssh pi-power state 0 1" \
+    "$(STATE_EXIT=255 power) $(calls finger) $(calls ssh)"
+
+# --- the PC's forced command, as the README gives it
+setup
+forced=$(sed -n 's/^ *restrict,.*command="\(case .*esac\)" ssh-ed25519.*/\1/p' "$ROOT/README" | sed 's/\\"/"/g')
+stub systemd-run 'echo "systemd-run $*" >> "$LOG"; exit "${RUN_EXIT:-0}"'
+on_pc() { : > "$LOG"; SSH_ORIGINAL_COMMAND=$1 bash -c "$forced"; echo "$? $(cat "$LOG")"; }
+check "pc sleep: it waits for the answer" "0 systemd-run --user --quiet --wait --collect systemctl suspend" "$(on_pc sleep)"
+check "pc sleep: a refusal reaches the phone" 1 "$(RUN_EXIT=1 on_pc sleep | cut -d' ' -f1)"
+check "pc sleep: ready does nothing, the rest is refused" "0 |1 |1 |1 |" \
+    "$(for word in ready '' 'sleep; id' 'ready x'; do on_pc "$word"; done | tr '\n' '|')"
+
+# --- pc-power, on the Pi
+setup
+stub ping 'echo "ping $*" >> "$LOG"; exit "$PING"'
+export PING=0
+pi() { : > "$LOG"; SSH_ORIGINAL_COMMAND=$1 python3 "$ROOT/pi/pc-power" 2> /dev/null; echo "exit $?"; }
+check "pc-power: without its file it fails" "exit 1" "$(pi state)"
+mkdir -p "$HOME/.config"; printf '02:00:00:00:00:01\n192.0.2.1\n' > "$HOME/.config/pc-power"
+check "pc-power: awake" "awake exit 0" "$(pi state | xargs)"
+check "pc-power: it asks the right address" "ping -c 2 -W 1 192.0.2.1" "$(cat "$LOG")"
+check "pc-power: asleep" "asleep exit 0" "$(PING=1 pi state | xargs)"
+check "pc-power: a failing ping is neither" "exit 1" "$(PING=2 pi state)"
+for word in '' 'wake; id' 'state x' sh ' state'; do
+    check "pc-power: refuses '$word'" "not allowed exit 2 0" "$(pi "$word" | xargs) $(calls ping)"
+done
+cat > "$CASE/inspect.py" <<'X'
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+loader = SourceFileLoader("pc_power", sys.argv[1])
+module = module_from_spec(spec_from_loader("pc_power", loader))
+loader.exec_module(module)
+sent = []
+class Fake:
+    def __init__(self, *a): pass
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def setsockopt(self, *a): sent.append(a[1] == module.socket.SO_BROADCAST)
+    def sendto(self, data, to): sent.append((data, to))
+module.socket.socket = Fake
+module.time.sleep = lambda s: None
+good = b"\xff" * 6 + bytes([2, 0, 0, 0, 0, 1]) * 16
+print(len(good), module.packet("02:00:00:00:00:01") == good)
+for bad in ("02:00", "zz:00:00:00:00:01", "02:00:00:00:00:01:02", ""):
+    try: module.packet(bad); print("accepted", bad)
+    except ValueError: pass
+print(module.main("wake"), sent == [True] + [(good, ("255.255.255.255", 9))] * 3)
+X
+check "pc-power: the signal is right, bad addresses are refused" "102 True sent 0 True" \
+    "$(python3 -B "$CASE/inspect.py" "$ROOT/pi/pc-power" 2>&1 | xargs)"
 
 # --- lock-when-away, on the PC
 setup

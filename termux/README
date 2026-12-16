@@ -20,6 +20,8 @@ On the phone:
                                            a fingerprint
   tasks                                    show the PC's tmux in a window; again closes it.
                                            Ctrl+a goes to the PC, Ctrl+b to the phone
+  power                                    wake the PC, or put it to sleep after a fingerprint.
+                                           The button: green awake, blue asleep, grey unknown
   info <app>                               Android's App info page
   uninstall <app>                          Android's uninstall question
   buttons                                  edit the icon buttons under the list:
@@ -65,6 +67,22 @@ Tailscale, never a port opened on the router. In ~/.ssh/config on the phone:
     ConnectTimeout 15
     ServerAliveInterval 15
     ServerAliveCountMax 2
+
+power needs a Raspberry Pi (or anything always on) on the PC's home network, on the same
+private network as the phone. Asleep can also mean switched off: the Pi only sees no answer.
+  On the PC: turn on Wake on LAN in the BIOS, and for the wired port
+    nmcli connection add type ethernet ifname <port> con-name lan \
+      connection.autoconnect-priority 10 802-3-ethernet.wake-on-lan magic
+  On the phone: ssh-keygen -t ed25519 -N '' -f ~/.ssh/power, and in ~/.ssh/config two
+  entries, "Host pi-power" and "Host pc-power", like pc above but with that key.
+  On the Pi: copy pi/pc-power to ~/bin, and put the PC's MAC address and IP address in
+  ~/.config/pc-power, one per line. Reserve that IP address for the PC in the router.
+  The key has no passphrase, so limit it, on one line each in ~/.ssh/authorized_keys.
+  On the Pi:
+    restrict,from="<phone's private address>",command="~/bin/pc-power" ssh-ed25519 ...
+  On the PC:
+    restrict,from="<phone's private address>",command="case \"$SSH_ORIGINAL_COMMAND\" in ready) ;; sleep) systemd-run --user --quiet --wait --collect systemctl suspend ;; *) exit 1 ;; esac" ssh-ed25519 ...
+A laptop screen can stay black after a remote wake until a key is pressed.
 
 pc/lock-when-away runs on the PC, started by i3. When the phone has been gone for 2 minutes
 it locks the PC after 2 minutes without keyboard or mouse. A phone that is switched off or

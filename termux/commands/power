@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Wake the PC, or put it to sleep if it is awake. Asks the Pi which it is right now,
+# because the button may be a minute behind.
+set -uo pipefail
+ask() { timeout 10 ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$@" > /dev/null 2>&1; }
+
+case $(home-pc) in
+    asleep)
+        echo "waking the PC..." >&2 # the prompt shows the other messages only at the end
+        if ! ask pi-power wake; then echo "the Pi could not send the signal"; exit 1; fi
+        # Wait for the PC itself, not the Pi's word: its Tailscale comes back a little later.
+        for _ in {1..8}; do
+            if ask pc-power ready; then
+                home-pc > /dev/null
+                echo "the PC is awake"
+                exit
+            fi
+            sleep 3
+        done
+        echo "no answer from the PC"
+        exit 1 ;;
+    awake)
+        # a tap meant as "wake" must not stop running work
+        if ! home-fingerprint; then echo "fingerprint not accepted"; exit 1; fi
+        echo "putting the PC to sleep..." >&2
+        if ! ask pc-power sleep; then echo "could not put the PC to sleep"; exit 1; fi
+        # wait for it, so that the button is right when the prompt comes back
+        for _ in {1..5}; do
+            sleep 2
+            if [ "$(home-pc)" = asleep ]; then echo "the PC is asleep"; exit; fi
+        done
+        echo "the PC is still awake"
+        exit 1 ;;
+    *)
+        echo "no answer from the Pi; check Tailscale, or run: ssh pi-power state"
+        exit 1 ;;
+esac
