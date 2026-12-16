@@ -5,6 +5,8 @@
 #                                                   itself; the result is printed as well
 #   rows | title [id] | show <id>                   for the prompt, newest row first
 #   get <id> <field number>                         one field of a line
+#   clear                                           empties it
+# Lines are never deleted: what leaves the log goes to the archive, with the same fields.
 # Never pass typed text here: it may be a private message.
 # Fields: id, time, state, name, text, duration, exit status, component, detail. A later
 # line with the same id replaces the earlier one. The id ends in the pid that runs it.
@@ -14,6 +16,7 @@ umask 077
 LC_TIME=C # the day is compared as text
 cache=${HOME_CACHE:-$HOME/.cache/home}
 file=$cache/log
+archive=$HOME/.local/share/home/log-archive # not in the cache, which may be emptied
 dim=$'\e[38;2;146;131;116m' line=$'\e[38;2;80;73;69m' action=$'\e[38;2;250;189;47m'
 red=$'\e[38;2;251;73;52m' orange=$'\e[38;2;254;128;25m' reset=$'\e[m'
 
@@ -38,6 +41,23 @@ unfinished() { # [component]; prints the ids whose commands are still running
         done
 }
 
+move_to_archive() { # reads lines; call with the lock held, and only then take them out
+    mkdir -p "${archive%/*}" && cat >> "$archive"
+}
+
+clear_log() {
+    local running moved split
+    exec 9>> "$file.lock"
+    flock 9
+    running=$(unfinished | tr '\n' ' ') # these still get their result, such as "clear-log" itself
+    split='{ count = split(ENVIRON["running"], ids, " "); for (i = 1; i <= count; i++) alive[ids[i]] }'
+    moved=$(running=$running awk -F '\t' "BEGIN $split"' !($1 in alive)' "$file")
+    if [ "$moved" ] && ! move_to_archive <<< "$moved"; then echo "could not write the archive"; return 1; fi
+    running=$running awk -F '\t' "BEGIN $split"' $1 in alive' "$file" > "$file.new" && mv "$file.new" "$file"
+    exec 9>&-
+    echo "$(grep -c . <<< "$moved") lines archived"
+}
+
 add() { # state name [text] [detail]
     local now=${EPOCHREALTIME/[.,]/} time tenths duration='' component text=${3:-} detail=${4:-}
     if [ "${#detail}" -gt 2000 ]; then detail=${detail: -2000}; fi # errors tend to end with the reason
@@ -54,7 +74,9 @@ add() { # state name [text] [detail]
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${HOME_LOG_ID:-$now-$$}" "$time" "$1" \
         "$(clean "$2")" "$(clean "${text:0:2000}")" "$duration" "${HOME_LOG_EXIT:-}" "$component" \
         "$(clean "$detail")" >> "$file"
-    if [ "$(wc -l < "$file")" -gt 600 ]; then tail -n 500 "$file" > "$file.new" && mv "$file.new" "$file"; fi
+    if [ "$(wc -l < "$file")" -gt 600 ] && head -n -500 "$file" | move_to_archive; then
+        tail -n 500 "$file" > "$file.new" && mv "$file.new" "$file"
+    fi
     exec 9>&-
     bash "$(dirname "${BASH_SOURCE[0]}")/home-redraw" log
 }
@@ -159,5 +181,6 @@ case ${1:-} in
     title) title "${2:-}" ;;
     show) show "$2" ;;
     get) get "$2" "$3" ;;
+    clear) clear_log ;;
     *) echo "see the top of $0" >&2; exit 1 ;;
 esac

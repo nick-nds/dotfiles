@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Empty the launcher's log. Its lines move to ~/.local/share/home/log-archive.
+home-log clear

@@ -6,7 +6,8 @@ Three more presses bring Termux back.
 The log fills the screen until you type; then the matching apps and commands take its
 place. Swipe to scroll it, tap a line for the whole error, to run it again or to copy it.
 It never holds what you typed after a command, such as a message. Only the phone has it:
-~/.cache/home/log, the last 500 lines or so. Delete the file to clear it.
+~/.cache/home/log, the last 500 lines or so. Older lines, and all of them after clear-log,
+move to ~/.local/share/home/log-archive, which nothing ever deletes.
 
 On the phone:
   echo 'New Delhi' > ~/.config/home/city   weather for a city; delete the file to hide it
@@ -32,6 +33,7 @@ On the phone:
   buttons                                  edit the icon buttons:
                                            ~/.config/home/buttons, on the phone only.
                                            With more than nine, an arrow turns the page
+  clear-log                                empty the log; its lines stay in the archive
   Tab                                      complete: wa mo<Tab> becomes wa Mom
   ctrl-t                                   new zsh window; exit returns to the dashboard
   C-b 1                                    back to the dashboard

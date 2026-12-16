@@ -134,8 +134,27 @@ check "log: the result replaces the running line" 1 "$(home-log rows | grep -c '
 log_setup; mkdir -p "$HOME_CACHE"
 for i in {1..590}; do printf '%s-1\tMon 01 Jan 10:00:00\tok\told\tx\t\t\t\t\n' "$i"; done > "$HOME_CACHE/log"
 for i in {1..20}; do home-log add step "new$i" & done; wait
+archive=$HOME/.local/share/home/log-archive
 check "log: it is shortened, and parallel lines are all kept" "20 yes" \
     "$(grep -c new "$HOME_CACHE/log") $([ "$(wc -l < "$HOME_CACHE/log")" -le 520 ] && echo yes)"
+check "log: what is cut off goes to the archive, nothing is lost or doubled" "610 610 600" \
+    "$(cat "$archive" "$HOME_CACHE/log" | wc -l) $(cat "$archive" "$HOME_CACHE/log" | sort -u | wc -l) $(stat -c %a "$archive")"
+
+log_setup; archive=$HOME/.local/share/home/log-archive; mkdir -p "$HOME/commands"; cp "$ROOT/commands/clear-log" "$HOME/commands/"
+home-log add ok Maps opened; home-log add fail weather 'curl 28'
+old=$(cat "$HOME_CACHE/log"); home-run clear-log '!clear-log'
+check "clear-log: only its own line is left" "1 ok|clear-log|2 lines archived" "$(log_rows | grep -vc today) $(tail -n 1 "$HOME_CACHE/log" | cut -f3-5 | tr '\t' '|')"
+check "clear-log: every line is in the archive" "$old" "$(cat "$archive")"
+home-log add ok Camera opened; home-run clear-log '!clear-log'
+check "clear-log: again adds to the archive" "Maps weather clear-log Camera" "$(cut -f4 "$archive" | uniq | xargs)"
+check "clear-log: no failures left in the title" " log " "$(home-log title | colourless)"
+before=$(cut -f4 "$HOME_CACHE/log" | xargs); rm "$archive"; mkdir "$archive"
+home-run clear-log '!clear-log' 2> /dev/null
+check "clear-log: if the archive cannot be written, the log stays" "fail ${before%% *} yes" \
+    "$(tail -n 1 "$HOME_CACHE/log" | cut -f3) $(head -n 1 "$HOME_CACHE/log" | cut -f4) $([ "$(wc -l < "$HOME_CACHE/log")" -ge 2 ] && echo yes)"
+for i in {1..650}; do printf '%s-1\tMon 01 Jan 10:00:00\tok\told\tx\t\t\t\t\n' "$i"; done >> "$HOME_CACHE/log"
+home-log add ok last one 2> /dev/null
+check "log: nor is it shortened then" yes "$([ "$(wc -l < "$HOME_CACHE/log")" -gt 650 ] && echo yes)"
 unset FZF_COLUMNS
 
 # --- home-run
