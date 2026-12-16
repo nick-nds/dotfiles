@@ -474,6 +474,70 @@ tmux kill-window -t home:home; session
 check "session: a closed dashboard is rebuilt" "$whole" "$(panes)"
 tmux kill-server
 
+# --- pc
+setup
+stub am 'echo "am $*" >> "$LOG"'
+answer() { stub termux-fingerprint "echo termux-fingerprint >> \"\$LOG\"; echo '$1'"; }
+pc() { : > "$LOG"; bash "$ROOT/commands/pc"; }
+answer '{"auth_result": "AUTH_RESULT_SUCCESS"}'
+mkdir -p "$HOME/.config/home"
+check "pc: without a link it says so and asks nothing" "no PC link in ~/.config/home/pc|" "$(pc)|$(cat "$LOG")"
+: > "$HOME/.config/home/pc"
+check "pc: the same with an empty file" "no PC link in ~/.config/home/pc|" "$(pc)|$(cat "$LOG")"
+echo 'kdeconnect://runcommand/dev/cmd' > "$HOME/.config/home/pc"
+pc
+# the flags give the link its own task, so that an open KDE Connect window stays behind
+check "pc: an accepted fingerprint opens the link" \
+    "am start -a android.intent.action.VIEW -f 0x18800000 -p org.kde.kdeconnect_tp -d kdeconnect://runcommand/dev/cmd" "$(grep ^am "$LOG")"
+stub termux-fingerprint 'echo "{\"auth_result\": \"AUTH_RESULT_SUCCESS\""; /usr/bin/sleep 0.3; echo "}" && echo finished >> "$LOG"'
+pc
+check "pc: the fingerprint tool can finish its answer" 1 "$(calls finished)"
+answer '{"auth_result": "AUTH_RESULT_SUCCESS"}'; stub am 'echo "Error: unable to resolve Intent"'
+check "pc: a refusal is reported" "could not open KDE Connect" "$(pc)"
+stub am 'echo "am $*" >> "$LOG"'
+answer '{"auth_result": "AUTH_RESULT_FAILURE"}'
+check "pc: a refused fingerprint opens nothing" "fingerprint not accepted 0" "$(pc) $(calls am)"
+answer ''
+check "pc: no answer opens nothing" "fingerprint not accepted 0" "$(pc) $(calls am)"
+stub timeout 'echo "timeout $*" >> "$LOG"'
+pc > /dev/null
+check "pc: it stops waiting for a finger after 30 seconds" "timeout 30 termux-fingerprint" "$(grep ^timeout "$LOG")"
+
+# --- lock-when-away, on the PC
+setup
+export REPLIES=$CASE/replies
+# each check takes one reply; the script is stopped once they are used up
+stub kdeconnect-cli 'reply=$(head -n 1 "$REPLIES"); sed -i 1d "$REPLIES"
+case $reply in here) echo some-id ;; failed) exit 1 ;; esac'
+stub pkill 'echo "pkill $*" >> "$LOG"' # never the real one, which would stop the PC's own copy
+stub sleep 'echo "sleep $*" >> "$LOG"; [ -s "$REPLIES" ] || kill $PPID'
+stub xidlehook 'echo "start $*" >> "$LOG"; trap "echo end >> \"\$LOG\"; exit" TERM
+for _ in {1..100}; do /usr/bin/sleep 0.05; done'
+away() { # replies; prints how many idle locks started and how many of them were cancelled
+    : > "$LOG"; printf '%s\n' "$@" > "$REPLIES"
+    { timeout 10 bash "$ROOT/pc/lock-when-away"; } > /dev/null 2>&1
+    /usr/bin/sleep 0.2
+    echo "$(calls start) $(calls end)"
+}
+check "away: gone for four checks starts the idle lock" 1 "$(away here gone gone gone gone | cut -d' ' -f1)"
+check "away: the lock waits for two idle minutes" 1 "$(grep -c -- '--once --timer 120 ' "$LOG")"
+check "away: it checks every 30 seconds" "sleep 30" "$(grep ^sleep "$LOG" | sort -u)"
+check "away: it replaces a copy from an earlier login" "pkill -f --older 5 ^bash .*/lock-when-away\$" "$(grep ^pkill "$LOG")"
+check "away: back in time does nothing" "0 0" "$(away here gone gone gone here gone gone gone)"
+check "away: never seen does nothing" "0 0" "$(away gone gone gone gone gone gone)"
+check "away: locks once per departure" 1 "$(away here gone gone gone gone gone gone gone gone gone gone | cut -d' ' -f1)"
+check "away: coming back cancels a waiting lock" "1 1" "$(away here gone gone gone gone here)"
+check "away: KDE Connect failing is not leaving" "0 0" "$(away here failed failed failed failed failed failed)"
+check "away: KDE Connect failing starts the count over" "0 0" "$(away here gone gone gone failed gone)"
+check "away: a second departure counts again" 2 "$(away here gone gone gone gone here gone gone gone gone | cut -d' ' -f1)"
+stub xidlehook 'sh -c "$4"' # idle at once
+mkdir -p "$HOME/dotfiles/scripts"
+printf '#!/bin/sh\necho locked >> "$LOG"\n' > "$HOME/dotfiles/scripts/lock-screen"; chmod +x "$HOME/dotfiles/scripts/lock-screen"
+stub pgrep 'exit 1'; away here gone gone gone gone > /dev/null
+check "away: an idle PC is locked" 1 "$(calls locked)"
+stub pgrep 'echo 1'; away here gone gone gone gone > /dev/null
+check "away: an already locked PC is left alone" 0 "$(calls locked)"
+
 # --- bridge
 check "bridge: burst counting" "bridge ok" "$(javac -d "$CASE" "$ROOT"/bridge/Burst.java \
     "$ROOT"/bridge/test/BurstTest.java 2>&1 && java -cp "$CASE" BurstTest 2>&1)"

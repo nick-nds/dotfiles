@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Lock this PC after the phone has left: gone from KDE Connect for 2 minutes, and then
+# no keyboard or mouse for 2 minutes. Started by i3.
+set -uo pipefail
+# a copy left over from an earlier login; --older spares this one
+pkill -f --older 5 '^bash .*/lock-when-away$'
+present='' missed=0
+while true; do
+    if ! phone=$(kdeconnect-cli -a --id-only 2>/dev/null); then
+        missed=0 # KDE Connect is not running, which says nothing about the phone
+    elif [ "$phone" ]; then
+        present=1 missed=0
+        # only a lock that is still waiting; a saved id could belong to another program by now
+        waiting=$(jobs -pr)
+        if [ "$waiting" ]; then kill "$waiting"; fi
+    elif [ "$present" ] && [ $((++missed)) -ge 4 ]; then
+        present='' missed=0
+        # shellcheck disable=SC2016 # xidlehook's shell expands it
+        xidlehook --once --timer 120 'pgrep -x i3lock || $HOME/dotfiles/scripts/lock-screen' '' &
+    fi
+    sleep 30
+done

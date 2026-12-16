@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Lock the PC, or unlock it if it is locked, through KDE Connect. Asks for a fingerprint
+# either way, because the phone cannot tell which one it will be.
+set -uo pipefail
+link=$(head -n 1 "$HOME/.config/home/pc" 2>/dev/null)
+if [ -z "$link" ]; then echo "no PC link in ~/.config/home/pc"; exit 1; fi
+# read the whole answer: Termux:API shows an error when it is cut off
+answer=$(timeout 30 termux-fingerprint)
+if [[ $answer != *'"AUTH_RESULT_SUCCESS"'* ]]; then echo "fingerprint not accepted"; exit 1; fi
+# The flags (new task, multiple task, not in recents) keep the link apart from an open
+# KDE Connect window, which would otherwise stay in front afterwards.
+if ! reply=$(am start -a android.intent.action.VIEW -f 0x18800000 -p org.kde.kdeconnect_tp -d "$link" 2>&1) ||
+    grep -q '^Error' <<< "$reply"; then
+    echo "could not open KDE Connect"
+    exit 1
+fi

@@ -16,6 +16,8 @@ On the phone:
                                            number has a country code
   call <name>                              fill in the dialer; you tap call
   yt <search>, r <subreddit>               YouTube results, a subreddit
+  pc                                       lock the PC, or unlock it if it is locked; asks for
+                                           a fingerprint
   info <app>                               Android's App info page
   uninstall <app>                          Android's uninstall question
   buttons                                  edit the icon buttons under the list:
@@ -44,6 +46,17 @@ Contacts for wa and call come from the bridge app, which sends them to Termux th
 Termux:Tasker when you press Home, at most every 10 minutes. It needs, once:
   adb shell pm grant local.termuxhome android.permission.READ_CONTACTS
   adb shell pm grant local.termuxhome com.termux.permission.RUN_COMMAND
+
+pc needs KDE Connect, paired. On the PC, add a command for the phone named Toggle Lock:
+  killall i3lock || $HOME/dotfiles/scripts/lock-screen
+Then put its link on one line in ~/.config/home/pc on the phone:
+  kdeconnect://runcommand/<the PC's device id>/<the command's id>
+The command's id is in ~/.config/kdeconnect/<phone>/kdeconnect_runcommand/config on the PC.
+
+pc/lock-when-away runs on the PC, started by i3. When the phone has been gone for 2 minutes
+it locks the PC after 2 minutes without keyboard or mouse. A phone that is switched off or
+has Wi-Fi off looks the same as one that has left, and so does a PC that is offline. Any
+paired device counts as the phone, so unpair old ones.
 
 The buttons need large copies of the font's icons. After changing the font, rebuild it
 from a "Nerd Font Mono" file (FILL in the script sets the icon size) and copy it over:
