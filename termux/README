@@ -46,3 +46,6 @@ The buttons need large copies of the font's icons. After changing the font, rebu
 from a "Nerd Font Mono" file (FILL in the script sets the icon size) and copy it over:
   uv run --with fonttools ./build-font <font.ttf> large.ttf
   scp large.ttf termux:.termux/font.ttf && ssh termux termux-reload-settings
+
+Neovim uses the desktop's options, keys, theme and editing plugins; deploy copies them.
+It needs: pkg install neovim ripgrep fd git. The first start downloads the plugins.

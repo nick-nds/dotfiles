@@ -14,6 +14,16 @@ for pair in tmux.conf:.tmux.conf zshrc:.zshrc \
         ssh termux "cat > ~/${pair#*:}" < "${pair%%:*}"
     fi
 done
+# Neovim shares these files with the desktop, see nvim/init.lua
+tar -c -C ../.config/nvim lua/core lua/modules/completion/config.lua \
+    lua/modules/editor/{flash,harpoon,oil,surround,telescope}.lua \
+    lua/modules/ui/{gruvbox,taboo}.lua |
+    ssh termux 'mkdir -p ~/.config/nvim && tar -x -C ~/.config/nvim'
+# Same plugin versions, except that Termux's Neovim 0.13 needs a newer flash.nvim. Drop
+# this once the desktop has it too.
+jq '."flash.nvim".commit = "7eff7f8873f87472944d78d0e655920efdc83933"' ../.config/nvim/lazy-lock.json |
+    ssh termux 'cat > ~/.config/nvim/lazy-lock.json'
+ssh termux 'cat > ~/.config/nvim/init.lua' < nvim/init.lua
 # the owner's own file: only provided when missing, never overwritten
 ssh termux '[ -e ~/.config/home/buttons ] || cat > ~/.config/home/buttons' < buttons
 ssh termux 'chmod 700 ~/.termux/tasker ~/.termux/tasker/home; termux-reload-settings'
