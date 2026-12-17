@@ -32,7 +32,7 @@ On the phone:
   uninstall <app>                          Android's uninstall question
   buttons                                  edit the icon buttons:
                                            ~/.config/home/buttons, on the phone only.
-                                           With more than nine, an arrow turns the page
+                                           With more than ten, an arrow turns the page
   $ <shell command>                        run it and show the end of its output; tap "stop"
                                            if it does not end. The log keeps the command.
                                            Tab or a tap fills in a suggestion; Enter runs

@@ -696,29 +696,35 @@ export FZF_COLUMNS=69 FZF_LINES=33
 at() { home-buttons --at "$1" "$2" | tr '\n\t' '|~'; }
 plain() { home-buttons --draw | colourless; }
 check "buttons: nine in one row of three lines" "3 R T M H 5 6 7 8 9" "$(plain | wc -l) $(plain | sed -n 2p | xargs)"
-check "buttons: a colour is used, not shown" "3" "$(home-buttons --draw | grep -c '38;2;255;69;0m')"
+check "buttons: a colour is used, not shown" "1" "$(home-buttons --draw | grep -c '38;2;255;69;0m')"
 home-buttons --draw > /dev/null
 check "buttons: tmux learns their height" "tmux set-option -g @button_rows 3" "$(sent)"
 check "buttons: a tap finds an app by name, ignoring case" "reddit|Reddit~com.reddit/.M~/data/reddit.apk|" "$(at 1 1)"
 check "buttons: edges belong to the right button" "reddit travel" "$(at 3 7 | cut -d'|' -f1) $(at 3 8 | cut -d'|' -f1)"
 check "buttons: a list row can be a button" "wa Mom|wa Mom~!wa Mom~|" "$(at 2 18)"
-check "buttons: equal gaps, the same room on both sides" "5 11 17 23 29 35 41 47 53 " \
+check "buttons: equal gaps, from edge to edge" "1 8 15 22 29 36 43 50 57 " \
     "$(FZF_COLUMNS=65 plain | sed -n 2p | grep -ob '[^ ]' | cut -d: -f1 | tr '\n' ' ')"
 check "buttons: the outer ones reach the edges" "reddit info Reddit" \
     "$(FZF_COLUMNS=65 at 2 1 | cut -d'|' -f1) $(FZF_COLUMNS=65 at 2 59 | cut -d'|' -f1)"
 echo 'X travel' >> "$button_file"
-check "buttons: a tenth one needs an arrow" $'R T M H 5 6 7 8 \U00100142' "$(plain | grep . | xargs)"
+check "buttons: ten still fit in a row" "2 8 14 20 26 32 38 44 50 56 " \
+    "$(FZF_COLUMNS=65 plain | sed -n 2p | grep -ob '[^ ]' | cut -d: -f1 | tr '\n' ' ')"
+check "buttons: no line is wider than the box" "" "$(FZF_COLUMNS=65 plain | awk 'length($0) > 59')"
+echo 'Y travel' >> "$button_file"
+check "buttons: an eleventh one needs an arrow" $'R T M H 5 6 7 8 9 \U00100142' "$(plain | grep . | xargs)"
 check "buttons: the arrow asks for the next page" "|more~@page|" "$(at 2 60)"
-check "buttons: second page, then the first again" $'9 X \U00100142|R T' \
+check "buttons: second page, then the first again" $'X Y \U00100142|R T' \
     "$(HOME_PAGE=1 plain | grep . | xargs)|$(HOME_PAGE=2 plain | sed -n 2p | xargs | cut -c1-3)"
-check "buttons: a tap on the second page" "info Reddit more" "$(HOME_PAGE=1 at 2 3 | cut -d'|' -f1) $(HOME_PAGE=1 at 2 50 | cut -d'|' -f2 | cut -d'~' -f1)"
+check "buttons: few stay together in the middle" "19 31 " \
+    "$(HOME_PAGE=1 plain | sed -n 2p | grep -ob '[^ ]' | cut -d: -f1 | tr '\n' ' ')"
+check "buttons: a tap on the second page" "travel more" "$(HOME_PAGE=1 at 2 3 | cut -d'|' -f1) $(HOME_PAGE=1 at 2 50 | cut -d'|' -f2 | cut -d'~' -f1)"
 export CASE; HOME_PAGE=0 home-buttons --at 2 60 > "$CASE/arrow"
 stub fzf 'case "$*" in *--filter*) grep -m 1 Reddit "$HOME_CACHE/list"; exit ;; esac
 echo "page=$HOME_PAGE" >> "$LOG"; [ "$(grep -c ^page= "$LOG")" -lt 2 ] || { kill $(ps -o ppid= $PPID) $PPID; exit 130; }
 cat "$CASE/arrow"'
 : > "$LOG"; { timeout 10 home-prompt; } > /dev/null 2>&1; /usr/bin/sleep 0.3
 check "buttons: tapping the arrow turns the page and opens nothing" "page=0 page=1 0" "$(grep ^page "$LOG" | xargs) $(calls am)"
-sed -i '$d' "$button_file"
+sed -i '$d' "$button_file"; sed -i '$d' "$button_file"
 tap() { home-buttons --at "$1" "$2" > "$CASE/tapped"; stub fzf "cat '$CASE/tapped'"; home-prompt --once; }
 tap 1 1; check "buttons: tapping opens the app" "[com.reddit/.M]" "$(sent | grep -o '[^ ]*$')"
 tap 1 24; check "buttons: a command line keeps its message" "$WA [https://wa.me/919876543210?text=on%20my%20way]" "$(sent)"
@@ -743,12 +749,12 @@ looks() { # state, minutes old; prints the two icons and how often the colour is
     echo "$1" > "$HOME_CACHE/pc"; touch -d "$2 minutes ago" "$HOME_CACHE/pc"
     echo "$(plain | grep . | xargs) $(home-buttons --draw | grep -c "38;2;$3m")"
 }
-check "power button: awake" $'P \U00100379 3' "$(looks awake 0 '184;187;38')"
-check "power button: asleep" $'P \U00100904 3' "$(looks asleep 0 '131;165;152')"
-check "power button: unknown" $'P \U00100d90 3' "$(looks unknown 0 '146;131;116')"
-check "power button: an old answer is not shown as true" $'P \U00100d90 3' "$(looks awake 6 '146;131;116')"
+check "power button: awake" $'P \U00100379 1' "$(looks awake 0 '184;187;38')"
+check "power button: asleep" $'P \U00100904 1' "$(looks asleep 0 '131;165;152')"
+check "power button: unknown" $'P \U00100d90 1' "$(looks unknown 0 '146;131;116')"
+check "power button: an old answer is not shown as true" $'P \U00100d90 1' "$(looks awake 6 '146;131;116')"
 rm "$HOME_CACHE/pc"
-check "power button: unknown before the first answer" 3 "$(home-buttons --draw | grep -c '38;2;146;131;116m')"
+check "power button: unknown before the first answer" 1 "$(home-buttons --draw | grep -c '38;2;146;131;116m')"
 stub home-prompt 'exit 0'
 check "power button: a tap runs power" "power" "$(at 1 1 | cut -d'|' -f1)"
 unset FZF_COLUMNS FZF_LINES

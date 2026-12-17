@@ -6,7 +6,7 @@
 # shellcheck disable=SC2017 # whole columns are meant to round down
 set -uo pipefail
 file=$HOME/.config/home/buttons
-per_row=9
+per_row=10
 cache=${HOME_CACHE:-$HOME/.cache/home}
 text_width() { wc -L <<< "$1"; }
 
@@ -60,21 +60,21 @@ if ((count > per_row)); then
     count=${#icons[@]}
 fi
 total=$((${FZF_COLUMNS:-$(tput cols)} - 6)) # what fzf leaves between the box edges
-width=$((count ? total / count : 0)) margin=$((count ? (total % count + 1) / 2 : 0))
+slot=3 step=12                              # an icon's width, and how far apart they start
+if ((count > 1 && (total - slot) / (count - 1) < step)); then step=$(((total - slot) / (count - 1))); fi
+margin=$(((total - (count - 1) * step - slot) / 2))
 
 draw() {
-    local i line colour left right
+    local i line colour column start
     for line in 1 2 3; do
-        printf '%*s' "$margin" ''
+        column=0
         for ((i = 0; i < count; i++)); do
-            left=$((width - 1)) right=0 colour=${colours[i]}
-            if [ "$line" -eq "${icon_lines[i]}" ]; then
-                left=$(((width - 1 - $(text_width "${icons[i]}")) / 2))
-                right=$((width - 1 - left - $(text_width "${icons[i]}")))
-            fi
-            printf "\e[38;2;%d;%d;%dm%*s%s%*s\e[0m " \
-                "0x${colour:1:2}" "0x${colour:3:2}" "0x${colour:5:2}" \
-                "$left" '' "$([ "$line" -ne "${icon_lines[i]}" ] || echo "${icons[i]}")" "$right" ''
+            [ "$line" -eq "${icon_lines[i]}" ] || continue
+            colour=${colours[i]} start=$((margin + i * step))
+            if [ "$line" -eq 2 ]; then start=$((start + (slot - $(text_width "${icons[i]}")) / 2)); fi
+            printf "%*s\e[38;2;%d;%d;%dm%s\e[0m" "$((start - column))" '' \
+                "0x${colour:1:2}" "0x${colour:3:2}" "0x${colour:5:2}" "${icons[i]}"
+            column=$((start + $(text_width "${icons[i]}")))
         done
         echo
     done
@@ -90,8 +90,8 @@ case $1 in
         tmux set-option -g @button_rows "$rows" 2>/dev/null ;; # for taps, see tmux.conf
     --at)
         [ "$count" -gt 0 ] || exit 0
-        index=$((($3 - 1 - margin) / width))
-        if [ "$index" -ge "$count" ]; then index=$((count - 1)); fi
+        index=0 # the nearest one
+        while ((index < count - 1 && $3 - 1 >= margin + slot / 2 + index * step + (step + 1) / 2)); do ((++index)); done
         command=${commands[index]}
         if [ "$command" = @page ]; then printf '\nmore\t@page\n'; exit; fi
         printf '%s\n' "$command"
