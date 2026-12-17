@@ -65,6 +65,10 @@ Travel mode needs Tasker and the Termux:Tasker add-on (F-Droid):
     adb shell pm grant net.dinglisch.android.taskerm com.termux.permission.RUN_COMMAND
   Importing also needs All files access, which can be turned off again afterwards.
 
+Two taps on the system box lock the phone. The bridge app does it, once "Lock screen" is
+switched on in Android's Accessibility settings. To be told when it is off:
+  adb shell pm grant local.termuxhome android.permission.POST_NOTIFICATIONS
+
 Contacts for wa and call come from the bridge app, which sends them to Termux through
 Termux:Tasker when you press Home, at most every 10 minutes. It needs, once:
   adb shell pm grant local.termuxhome android.permission.READ_CONTACTS

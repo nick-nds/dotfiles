@@ -865,6 +865,12 @@ top = int(tm("display", "-p", "-t", "home:home.2", "#{pane_top}")) + 1 # the bar
 out = []
 tm("new-window", "-d", "-t", "home:", "-n", "other", "home-prompt")
 for row in sys.argv[2:]:
+    if row in ("box", "box-twice", "log-twice"): # the box is right below the bar
+        y = top + 3 if row == "log-twice" else 3
+        open(os.environ["LOG"], "w").close()
+        for tap in range(1 if row == "box" else 2):
+            os.write(fd, b"\x1b[<0;6;%dM\x1b[<0;6;%dm" % (y, y)); time.sleep(0.1)
+        time.sleep(1); out.append(str(open(os.environ["LOG"]).read().count("LockReceiver"))); continue
     if row == "other": tm("select-window", "-t", "home:=other"); time.sleep(1); row = 3
     row = int(row)
     open(sys.argv[1], "w").close(); open(os.environ["LOG"], "w").close()
@@ -878,6 +884,8 @@ stub am 'echo "am $*" >> "$LOG"'
 check "taps: lines are picked, icons only the tap, the input and other windows the keyboard" \
     "- click+pick - - +keyboard +keyboard +keyboard click click+keyboard" \
     "$(tmux kill-window -t home:home; session; timeout 30 python3 "$CASE/tap.py" "$CASE/keys" 0 1 2 4 5 6 7 10 other)"
+check "taps: two on the system box lock the phone, one or two elsewhere do not" "0 1 0" \
+    "$(tmux kill-window -t home:home; session; timeout 30 python3 "$CASE/tap.py" "$CASE/keys" box box-twice log-twice)"
 tmux kill-server
 
 # --- pc
