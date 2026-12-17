@@ -2,10 +2,8 @@ package local.termuxhome;
 
 import android.Manifest;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
-import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.Data;
@@ -33,7 +31,8 @@ final class Contacts {
         lastSync = now;
         new Thread(() -> {
             try {
-                send(context, read(context));
+                // ponytail: one broadcast holds about 1 MB, several thousand contacts; split it beyond that
+                Termux.run(context, "contacts", read(context));
             } catch (RuntimeException failure) {
                 // The home screen must survive anything that goes wrong here
                 Log.w("TermuxHome", "contacts not sent: " + failure.getClass().getName());
@@ -58,21 +57,5 @@ final class Contacts {
 
     private static String clean(String text) {
         return text == null ? "" : text.replaceAll("\\s+", " ").trim();
-    }
-
-    private static void send(Context context, String lines) {
-        Bundle command = new Bundle();
-        command.putString("com.termux.tasker.extra.EXECUTABLE", "home");
-        command.putString("com.termux.execute.arguments", "contacts");
-        command.putBoolean("com.termux.tasker.extra.TERMINAL", false);
-        command.putBoolean("com.termux.tasker.extra.WAIT_FOR_RESULT", false);
-        command.putInt("com.termux.tasker.extra.VERSION_CODE", 1002);
-        // ponytail: one broadcast holds about 1 MB, several thousand contacts; split it beyond that
-        // The add-on validates the bundle, but takes the script and its input from the intent
-        context.sendBroadcast(new Intent("com.twofortyfouram.locale.intent.action.FIRE_SETTING")
-                .setClassName("com.termux.tasker", "com.termux.tasker.FireReceiver")
-                .putExtras(command)
-                .putExtra("com.termux.tasker.extra.STDIN", lines)
-                .putExtra("com.twofortyfouram.locale.intent.extra.BUNDLE", command));
     }
 }

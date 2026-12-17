@@ -1080,6 +1080,12 @@ check "away: an already locked PC is left alone" 0 "$(calls locked)"
 # --- bridge
 check "bridge: burst counting" "bridge ok" "$(javac -d "$CASE" "$ROOT"/bridge/Burst.java \
     "$ROOT"/bridge/test/BurstTest.java 2>&1 && java -cp "$CASE" BurstTest 2>&1)"
+check "bridge: what locked and unlocked the phone" "lock log ok" "$(javac -d "$CASE" "$ROOT"/bridge/LockLog.java \
+    "$ROOT"/bridge/test/LockLogTest.java 2>&1 && java -cp "$CASE" LockLogTest 2>&1)"
+log_setup; mkdir -p "$HOME/bin"; ln -s "$ROOT"/bin/home-* "$HOME/bin/"
+PATH=$STUBS:$ORIGINAL_PATH bash "$ROOT/tasker/home" phone unlocked with fingerprint
+check "bridge: its lines reach the log" "step|phone|unlocked with fingerprint" "$(tail -n 1 "$HOME_CACHE/log" | cut -f3-5 | tr '\t' '|')"
+unset FZF_COLUMNS
 
 echo "$((count - fails))/$count passed"
 [ "$fails" -eq 0 ]
